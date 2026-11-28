@@ -34,8 +34,8 @@
  *   L ile konur (ya da yere atilir) -> muhur cozulur, icerideki kara portala gir.
  *
  * DUNYA (192x192)
- *   Yaklasik %25 su, %20 kum (%5 col, %14 kumsal, %1 iki kum ada), %45 cim ve agac, %10 dag.
- *   Kuzey kenarda dag duvari, solda ve sagda birer ada koyu, ortada goller, guneyde deniz.
+ *   Cogu su: genis kenar koyleri, guney denizi, bes gol ve denize serpilmis cok sayida ada
+ *   (buyukleri cimli ve agacli, kucukleri kum). Kuzey kenarda dag duvari, guneydogu kosede col.
  *   Eski (128x128) kayitlar yeni boyutla uyumsuzdur; yeni dunya baslatilir.
  *
  * ZIGHER BOYUTU
@@ -2690,9 +2690,9 @@ static void calc_conn(int si) {
 /* ---- yerlesim plani: hedef oranlar ~ %25 su, %20 kum, %45 cim + agac, %10 dag ----
  * Kuzey kenar dag duvari (RIM_W). Kalan alan: yanlarda iki koy (solda ve sagda birer kum ada),
  * guneyde deniz, ortada iki gol, guney-dogu kosede %5'lik col; kiyilarda ~%14 kumsal. */
-#define LAY_SIDE_BASE 10.0f   /* kenar denizinin en dar genisligi */
-#define LAY_SIDE_BAY 22.0f    /* koylerde eklenen genislik */
-#define LAY_SOUTH 15.0f       /* guney deniz genisligi */
+#define LAY_SIDE_BASE 16.0f   /* kenar denizinin en dar genisligi */
+#define LAY_SIDE_BAY 26.0f    /* koylerde eklenen genislik */
+#define LAY_SOUTH 24.0f       /* guney deniz genisligi */
 #define LAY_BEACH 3.7f        /* kumsal taban genisligi */
 #define LAY_BEACH_VAR 5.0f    /* gurultuyle eklenen */
 static u8 lay_water[WX * WZ], lay_zone[WX * WZ], lay_dw[WX * WZ], lay_dl[WX * WZ]; /* zone: 0 normal, 1 col, 2 ada */
@@ -2721,8 +2721,9 @@ static void dist_field(u8 *d, int target) {
             d[i] = v > 255 ? 255 : v;
         }
 }
+#define MAXISL 16 /* serpilmis ada sayisi (yan koylerdeki 2 ada ayri) */
 static void make_layout(void) {
-    static const float LK[3][3] = {{0.34f, 0.40f, 14}, {0.64f, 0.60f, 13}, {0.50f, 0.80f, 11}};
+    static const float LK[5][3] = {{0.34f, 0.40f, 17}, {0.64f, 0.60f, 16}, {0.50f, 0.76f, 14}, {0.80f, 0.36f, 13}, {0.18f, 0.72f, 12}};
     float bayz = 0.55f * WZ;
     for (int z = 0; z < WZ; z++)
         for (int x = 0; x < WX; x++) {
@@ -2734,7 +2735,7 @@ static void make_layout(void) {
                 float bay = 1.0f - t * t * (3 - 2 * t);
                 if (e < LAY_SIDE_BASE + LAY_SIDE_BAY * bay + nz * 8) water = 1;
                 if (WZ - 1 - z < LAY_SOUTH + nz * 10) water = 1;
-                for (int k = 0; k < 3; k++) {
+                for (int k = 0; k < 5; k++) {
                     float dx = x - LK[k][0] * WX, dz = z - LK[k][1] * WZ;
                     if (sqrtf(dx * dx + dz * dz) < LK[k][2] + nz * 12) water = 1;
                 }
@@ -2748,6 +2749,23 @@ static void make_layout(void) {
             }
             lay_water[i] = water; lay_zone[i] = zone;
         }
+    /* sulara serpilmis kucuk adalar: derin suda, kiyidan uzak; buyukleri cimli, kucukleri kum */
+    dist_field(lay_dl, 0);
+    short ix[MAXISL], iz[MAXISL], ir[MAXISL];
+    int ni = 0;
+    for (int t = 0; t < 6000 && ni < MAXISL; t++) {
+        int x = 4 + rnd() % (WX - 8), z = RIM_W + 4 + rnd() % (WZ - RIM_W - 8), r = 3 + rnd() % 4, ok = 1;
+        if (!lay_water[x + WX * z] || lay_dl[x + WX * z] < r + 6) continue;
+        for (int k = 0; k < ni; k++) { int dx = x - ix[k], dz = z - iz[k], q = r + ir[k] + 7; if (dx * dx + dz * dz < q * q) ok = 0; }
+        if (ok) { ix[ni] = x; iz[ni] = z; ir[ni] = r; ni++; }
+    }
+    for (int k = 0; k < ni; k++)
+        for (int z = iz[k] - ir[k] - 3; z <= iz[k] + ir[k] + 3; z++)
+            for (int x = ix[k] - ir[k] - 3; x <= ix[k] + ir[k] + 3; x++) {
+                if (x < 0 || z < 0 || x >= WX || z >= WZ) continue;
+                float dx = x - ix[k], dz = z - iz[k], nz = fbm2(x * 0.1f + 17, z * 0.1f + 9) - 0.5f;
+                if (sqrtf(dx * dx + dz * dz) < ir[k] + nz * 3) { lay_water[x + WX * z] = 0; lay_zone[x + WX * z] = ir[k] >= 5 ? 3 : 2; }
+            }
     dist_field(lay_dw, 1); /* karada: suya uzaklik */
     dist_field(lay_dl, 0); /* suda: karaya uzaklik */
 }
@@ -2765,6 +2783,7 @@ static void col_info(int x, int z, int *oh, int *osand) {
         float k = clampf(dw / 9.0f, 0, 1); k = k * k * (3 - 2 * k);
         float base = SEA + 1, bn = fbm2(x * 0.09f + 400, z * 0.09f + 400);
         if (lay_zone[i] == 2) { h = SEA + 1 + (dw > 5 ? 5 : dw) / 2; sand = 1; }
+        else if (lay_zone[i] == 3) { h = SEA + 1 + (dw > 6 ? 6 : dw) / 2; sand = dw <= 1 + bn * 3.0f; } /* cimli ada */
         else {
             if (lay_zone[i] == 1) hn = SEA + 2 + (hn - SEA - 2) * 0.35f;
             h = (int)(base + (hn - base) * k + 0.5f);
@@ -3613,7 +3632,7 @@ static void pick_peaks(void) {
     npk = 0;
     for (int t = 0; t < 2000 && npk < MAXPEAK && (want_island > 0 || want_land > 0); t++) {
         int r = 7 + rnd() % 5, x = 16 + rnd() % (WX - 32), z = 16 + rnd() % (WZ - 32);
-        if (hmap[x + WX * z] <= SEA + 1 || lay_zone[x + WX * z] == 2) continue;
+        if (hmap[x + WX * z] <= SEA + 1 || lay_zone[x + WX * z] >= 2) continue;
         float sx = x - wspawnx, sz = z - wspawnz;
         if (sx * sx + sz * sz < 26 * 26) continue;
         if (cave.on && (x - cave.x) * (x - cave.x) + (z - cave.z) * (z - cave.z) < 30 * 30) continue;
