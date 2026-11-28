@@ -39,6 +39,17 @@
  *   Kuzey kenarda dag duvari, guneydogu kosede col.
  *   Eski (128x128) kayitlar yeni boyutla uyumsuzdur; yeni dunya baslatilir.
  *
+ * KARA SHEERHA (KARANLIK DUNYA BOSS'U)
+ *   Karanlik dunyada, kapidan yaklasik 60 blok guneyde duz bir arena vardir; ortasinda dev kara
+ *   tank tekerlekli kaplumbaga UYUR (kubbe seklinde, uyurken horlar). Arenanin yakininda ses cikarirsan
+ *   (yurumek, kosmak, ziplamak, blok koymak / kirmak) uyanir. Comelerek yurursen sesin duyulmaz.
+ *   Uyaniktayken yalnizca yuksek sesler (ziplama, blok koyma/kirma, kosma) onu cekir: o zaman isik
+ *   hizinda onunde belirir ve SADECE BAKAR. Hic kimildamazsan ilgisini kaybedip gider; kimildarsan
+ *   (hareket, ziplama, blok, vurus) kukrer, arena aydinlanir ve savas baslar.
+ *   Yetenekler: agizdan LAZER (blok arkasina sigin, lazer bloklari eritir) ve uzerine SARJLI HUCUM
+ *   (yoldaki bloklari ezer; hucum sonrasi yorulur, o an daha cok hasar alir). Canin yarisinda hizlanir.
+ *   Yenince arenanin ortasinda portal acilir; girince yeryuzune donersin. Savasta R ile vur, TNT de ise yarar.
+ *
  * ZIGHER BOYUTU
  *   Obsidyenden en az 2 genis x 3 yuksek (cerceve 4x5) bir portal cercevesi yap, icini cakmakla
  *   (ya da herhangi bir atesle) yak -> mor portal acilir. Icinden gecince Zigher boyutuna ulasirsin.
@@ -237,9 +248,9 @@ static float vn3(float x, float y, float z) {
 /* ---------------- ses efektleri: acilista kodla uretilir, ayri is parcaciginda karistirilir ---------------- */
 enum { SN_STONE, SN_WOOD, SN_GRASS, SN_SAND, SN_GLASS, SN_CLOTH, SN_PLACE, SN_HURT, SN_HIT, SN_PICK, SN_EAT, SN_BURP,
        SN_BOOM, SN_FUSE, SN_BEEP, SN_BAA, SN_OINK, SN_GROAN, SN_SHEAR, SN_SPLASH, SN_IGNITE, SN_CLICK, SN_CRAFT,
-       SN_BREAKTOOL, SN_SLEEP, SN_DOOR, SN_CHEST, SN_RUMBLE, SN_PORTAL, SN_TANK, SN_COUNT };
+       SN_BREAKTOOL, SN_SLEEP, SN_DOOR, SN_CHEST, SN_RUMBLE, SN_PORTAL, SN_TANK, SN_ROAR, SN_CHARGE, SN_LASER, SN_COUNT };
 #define SRATE 22050
-#define SNDMEM (SRATE * 15) /* tum efektlerin toplami ~14.4 sn; tek efekt en cok 2.9 sn (16.16 sayac) */
+#define SNDMEM (SRATE * 20) /* tum efektlerin toplami ~18.7 sn; tek efekt en cok 2.9 sn (16.16 sayac) */
 #define NVOICE 12
 #define ASAMP 512
 static short sndmem[SNDMEM];
@@ -1352,7 +1363,7 @@ static const short tank_ref[TANK_N] = {
 static void gen_sounds(void) {
     static const float LEN[SN_COUNT] = {0.18f, 0.17f, 0.18f, 0.20f, 0.32f, 0.14f, 0.11f, 0.24f, 0.12f, 0.10f, 0.16f, 0.28f,
         1.30f, 0.90f, 0.07f, 0.60f, 0.30f, 0.70f, 0.20f, 0.40f, 0.25f, 0.035f, 0.18f, 0.28f, 1.20f,
-        0.34f, 0.30f, 2.90f, 1.45f, TANK_N / (float)SRATE};
+        0.34f, 0.30f, 2.90f, 1.45f, TANK_N / (float)SRATE, 2.40f, 1.00f, 0.90f};
     int off = 0;
     for (int id = 0; id < SN_COUNT; id++) {
         int n = (int)(LEN[id] * SRATE);
@@ -1399,6 +1410,16 @@ static void gen_sounds(void) {
             case SN_PORTAL: ph += (70 + 260 * p * p) / SRATE;
                 s = (sinf(2 * PI * ph) + sinf(2 * PI * ph * 1.503f) * 0.6f) * (0.55f + 0.45f * sinf(t * 38 * (1 + p))) * sinf(PI * p) * 0.5f; break;
             case SN_TANK: s = tank_ref[i < TANK_N ? i : TANK_N - 1] / 22000.0f; break; /* kullanici kaydi */
+            case SN_ROAR: { /* boss kukremesi: derin, catlak, titresimli */
+                float env = clampf(p * 10.0f, 0, 1) * powf(1.0f - p, 0.7f);
+                ph += (62 + 38 * sinf(PI * p) - 14 * p + 7 * sinf(t * 31)) / SRATE;
+                lp += (saw(ph) * 0.9f + w * 0.55f - lp) * 0.14f; lp2 += (lp - lp2) * 0.5f;
+                s = (lp * 1.5f + lp2 * 0.6f) * env * (0.75f + 0.25f * sinf(t * 52)); } break;
+            case SN_CHARGE: ph += (180 + 1500 * p * p) / SRATE; /* yukselen sarj sesi */
+                s = (saw(ph) * 0.35f + sinf(2 * PI * ph) * 0.45f) * (0.25f + 0.75f * p) * (0.8f + 0.2f * sinf(t * 70)); break;
+            case SN_LASER: ph += (820 + 140 * sinf(t * 47)) / SRATE; /* vizildayan isin */
+                s = ((ph - floorf(ph) < 0.5f ? 0.3f : -0.3f) + w * 0.22f + sinf(2 * PI * ph * 0.5f) * 0.35f)
+                    * clampf(p * 25, 0, 1) * clampf((1 - p) * 8, 0, 1); break;
             }
             s = clampf(s, -1.0f, 1.0f);
             if (i >= n - 32) s *= (n - i) / 32.0f; /* sonda tik sesi olmasin */
@@ -2987,6 +3008,26 @@ static const char *hint, *mobTag; /* mobTag: nisan alinan mobun adi */
 static int fwdHeld;
 static float fwdTap = -9;
 
+/* ---- KARA SHEERHA (karanlik dunya boss'u): durum ve onceden bildirimler ---- */
+#define BOSS_HP 260.0f
+#define BOSS_R 1.75f      /* govde yatay yaricapi */
+#define ARENA_R 20        /* arena zemini yaricapi */
+#define ALERT_R 34.0f     /* uyurken sesin duyuldugu mesafe */
+enum { BS_SLEEP, BS_WAKE, BS_HUNT, BS_BLINK, BS_STARE, BS_LEAVE, BS_SETTLE, BS_ROAR, BS_FIGHT, BS_DEAD };
+enum { BA_NONE, BA_LASER, BA_REV, BA_RUSH, BA_REST };
+typedef struct {
+    int on, dead, state, atk, phase2, sub, hitDone, moved, told, sleepy, combo, last, beamHit, beamOn;
+    int cx, cy, cz;                 /* arena merkezi (blok) ve ayakta durulan seviye */
+    float x, y, z, yaw, hp, t, at, rise, rear, alert, heard, quiet, cool, hurt, light, shk, shake;
+    float sx, sz, tx, tz, wander, wheel, stepT, snore, burnT, aimP, beamLen, dirx, dirz;
+    float rushLeft, rushTot, restLen, bump, vuln, lsnd, openM, far;
+} Boss;
+static Boss boss;
+static void boss_noise(float amt);
+static int boss_ray(float reach, float *dist);
+static void boss_hit(float dmg);
+static void boss_blast(int cx, int cy, int cz);
+
 static void say(const char *s) { strncpy(msg, s, 63); msg[63] = 0; msgT = 2.5f; }
 
 /* ---- envanter ---- */
@@ -3571,6 +3612,7 @@ static void explode(int cx, int cy, int cz, int r, int depth) {
         float mx = mobs[i].e.x - cx, my = mobs[i].e.y - cy, mz = mobs[i].e.z - cz;
         if (mx * mx + my * my + mz * mz < 49) mobs[i].alive = 0;
     }
+    boss_blast(cx, cy, cz);
 }
 
 /* ---------------- yapilar: sandik ganimetleri, magara kapisi, kirik portal ---------------- */
@@ -3835,6 +3877,80 @@ static void build_ruin(int ax, int ay, int az) {
     wset(ax + 2, ay - 1, az + 2, MAGMA); wset(ax - 2, ay - 1, az - 2, MAGMA); wset(ax + 4, ay - 1, az - 1, MAGMA);
     gen_chest(ax - 2, ay, az + 2, 2);
 }
+/* ---- KARA SHEERHA arenasi: karanlik dunyada duz, daire seklinde alan; kenarda 8 sutun ---- */
+static void boss_pillar_pos(int k, int *px, int *pz) {
+    float a = k * (2 * PI / 8) + PI / 8;
+    *px = boss.cx + (int)floorf(cosf(a) * 15.5f + 0.5f);
+    *pz = boss.cz + (int)floorf(sinf(a) * 15.5f + 0.5f);
+}
+static void boss_pillars_raw(u8 *w, int on) { /* sutun tepeleri: yanarsa arena aydinlanir */
+    for (int k = 0; k < 8; k++) {
+        int px, pz; boss_pillar_pos(k, &px, &pz);
+        if (inb(px, boss.cy + 4, pz)) w[IDX(px, boss.cy + 4, pz)] = on ? GLOW : DARKROCK;
+    }
+}
+static void boss_pillars_sb(int on) { /* oyun icinde (karanlik dunyadayken) */
+    if (cur_dim != 1) return;
+    for (int k = 0; k < 8; k++) {
+        int px, pz; boss_pillar_pos(k, &px, &pz);
+        if (gb(px, boss.cy + 4, pz) == GLOW || gb(px, boss.cy + 4, pz) == DARKROCK) sb(px, boss.cy + 4, pz, on ? GLOW : DARKROCK);
+    }
+}
+static void boss_setup(void) { /* kapinin konumuna gore arena yeri; boss sifirlanir */
+    memset(&boss, 0, sizeof(boss));
+    boss.on = cave.on;
+    boss.cx = (int)clampf((float)cave.x, 26, WX - 27);
+    boss.cz = cave.z + 62; if (boss.cz > WZ - 36) boss.cz = WZ - 36;
+    boss.cy = cave.y;
+    boss.x = boss.cx + .5f; boss.z = boss.cz + .5f; boss.y = (float)boss.cy; boss.yaw = PI; boss.hp = BOSS_HP;
+}
+static void boss_build_arena(u8 *w) {
+    int cx = boss.cx, cz = boss.cz, fy = boss.cy - 1, ext = ARENA_R + 12;
+    for (int z = cz - ext; z <= cz + ext; z++)
+        for (int x = cx - ext; x <= cx + ext; x++) {
+            if (x < 1 || z < 1 || x >= WX - 1 || z >= WZ - 1) continue;
+            float dx = (float)(x - cx), dz = (float)(z - cz), d = sqrtf(dx * dx + dz * dz);
+            if (d > ext) continue;
+            int ht = 0;
+            for (int y = WY - 1; y > 0; y--) if (w[IDX(x, y, z)] != AIR) { ht = y; break; }
+            float b = clampf((d - (ARENA_R + 2)) / 10.0f, 0, 1); b = b * b * (3 - 2 * b);
+            int hn = (int)(fy * (1 - b) + ht * b + 0.5f);
+            if (hn < 2) hn = 2;
+            if (hn > WY - 20) hn = WY - 20;
+            if (hn > ht) { for (int y = ht + 1; y <= hn; y++) w[IDX(x, y, z)] = STONE; }
+            else for (int y = hn + 1; y <= ht; y++) w[IDX(x, y, z)] = AIR;
+            if (d <= ARENA_R + 2) for (int y = hn + 1; y <= hn + 14 && y < WY; y++) w[IDX(x, y, z)] = AIR;
+            u8 top = STONE;
+            if (d <= ARENA_R) {
+                top = (hsh(x, 3, z) % 9 == 0) ? STONE : DARKROCK;
+                if (d > ARENA_R - 1.2f || fabsf(d - 8.0f) < 0.6f) top = OBSID; /* dis halka ve ic halka */
+            }
+            w[IDX(x, hn, z)] = top;
+        }
+    w[IDX(cx, fy, cz)] = FRAME; /* isaret blogu: FRAME = boss yasiyor, BEDROCK = yenildi */
+    for (int k = 0; k < 8; k++) {
+        int px, pz; boss_pillar_pos(k, &px, &pz);
+        for (int y = boss.cy; y <= boss.cy + 4; y++) if (inb(px, y, pz)) w[IDX(px, y, pz)] = DARKROCK;
+    }
+}
+static void boss_state_reset(void) { /* oyuncu boyuttan ayrilir ya da olurse boss yeniden uyur, cani dolar */
+    if (!boss.on || boss.dead) return;
+    boss.state = BS_SLEEP; boss.atk = BA_NONE; boss.phase2 = 0; boss.hp = BOSS_HP;
+    boss.x = boss.cx + .5f; boss.z = boss.cz + .5f; boss.y = (float)boss.cy; boss.yaw = PI;
+    boss.rise = boss.rear = boss.alert = boss.heard = boss.cool = boss.t = boss.at = 0;
+    boss.light = boss.shk = boss.shake = boss.hurt = boss.vuln = boss.openM = 0;
+    boss.beamOn = 0; boss.moved = 0; boss.sleepy = 0;
+    boss_pillars_raw(worlds[1], 0);
+}
+static void boss_dim_change(void) { boss_state_reset(); }
+static void boss_load_check(void) { /* kayit yuklenince: arena yoksa (eski kayit) kur; yenildi mi bak */
+    boss_setup();
+    if (!boss.on) return;
+    u8 m = worlds[1][IDX(boss.cx, boss.cy - 1, boss.cz)];
+    if (m != FRAME && m != BEDROCK) { boss_build_arena(worlds[1]); m = FRAME; }
+    boss.dead = (m == BEDROCK);
+    boss_pillars_raw(worlds[1], boss.dead);
+}
 static void gen_dark(void) {
     world = worlds[1];
     memset(world, 0, NW);
@@ -3851,6 +3967,7 @@ static void gen_dark(void) {
                 for (int y = h + 1, top = h + 2 + rnd() % 6; y <= top; y++) world[IDX(x, y, z)] = DARKROCK;
         }
     build_cave(cave.x, cave.y, cave.z, 1);
+    boss_setup(); boss_build_arena(worlds[1]); /* KARA SHEERHA arenasi */
     world = worlds[0];
 }
 /* ---- Zigher boyutu: kirmizi, acik tavanli netherrack diyari; ortada donus portali ---- */
@@ -3933,6 +4050,7 @@ static void set_dim(int d) {
 }
 static void change_dim(int d) {
     fall_land_all();
+    boss_dim_change();
     set_dim(d);
     reset_entities();
     rebuild_all();
@@ -4175,6 +4293,7 @@ static int load_world(void) {
     cur_dim = (v4 && cave.on && ex.dim == 1) ? 1 : ((v5 && ex.dim == 2) ? 2 : 0);
     zov_on = v5 && zs.zov_on && inb(zs.zov_x, zs.zov_y, zs.zov_z); zov_x = zs.zov_x; zov_y = zs.zov_y; zov_z = zs.zov_z;
     world = worlds[cur_dim];
+    boss_load_check();
     memset(chests, 0, sizeof(chests));
     for (int c = 0; c < ex.nchest; c++) {
         Chest *s = &tc[c];
@@ -4361,6 +4480,7 @@ static void do_break(int x, int y, int z) {
         if (d && can_harvest(b)) spawn_item(d, x + .5f, y + .5f, z + .5f, rndf() * 2 - 1, 3, rndf() * 2 - 1, 0.3f);
         if (tool_kind(inv[hot].id) >= 0) wear(tool_kind(inv[hot].id) == 3 ? 2 : 1);
     }
+    boss_noise(0.55f); /* blok kirmak ses cikarir */
     spawn_particles(x, y, z, b);
     snd_at(inv[hot].id == SHEARS && (b == LEAVES || b == WOOL) ? SN_SHEAR : mat_snd(b), x + .5f, y + .5f, z + .5f, 0.9f, 0.9f + rndf() * 0.2f);
     sb(x, y, z, AIR); /* ustundeki bitki, kapi, kum vb. block_changed ile islenir */
@@ -4520,6 +4640,7 @@ static void place_block(const Ray *r) {
 #undef REPL
     snd_at(mat_snd(id), x + .5f, y + .5f, z + .5f, 0.7f, 0.8f);
     snd_at(SN_PLACE, x + .5f, y + .5f, z + .5f, 0.6f, 1.0f);
+    boss_noise(0.6f); /* blok koymak ses cikarir */
     use_up_hand();
 }
 /* elde tutulan esyanin dunyada kullanimi (capa, tohum, kova). 1: L islendi */
@@ -4645,7 +4766,7 @@ static void update_player(float dt, const SceCtrlData *pad, u32 pr) {
     } else {
         pl.vy -= 28 * dt;
         if (pl.vy < -40) pl.vy = -40;
-        if (jump && pl.ground) { pl.vy = 8.5f; exh += sprint ? 0.2f : 0.05f; }
+        if (jump && pl.ground) { pl.vy = 8.5f; exh += sprint ? 0.2f : 0.05f; boss_noise(0.6f); }
     }
     int was = pl.ground;
     int gnd = 0; /* ground bayragi iki alt adimda da korunmali (zipla hatasi) */
@@ -4698,15 +4819,28 @@ static void update_player(float dt, const SceCtrlData *pad, u32 pr) {
     if ((int)(bobT / PI) != stepN) { /* ayak sesi */
         stepN = (int)(bobT / PI);
         u8 under = gb((int)floorf(pl.x), (int)floorf(pl.y - 0.1f), (int)floorf(pl.z));
-        if (pl.ground && handSpd > 1.0f && !sneak && under != AIR) snd(mat_snd(under), 0.22f, 0.75f + rndf() * 0.15f);
+        if (pl.ground && handSpd > 1.0f && !sneak && under != AIR) {
+            snd(mat_snd(under), 0.22f, 0.75f + rndf() * 0.15f);
+            boss_noise(sprint ? 0.34f : 0.22f); /* comelerek yurumek sessizdir */
+        }
     }
     Ray r = cast(5.0f);
     float md = 0;
     int mi = mob_ray(4.0f, &md);
     if (mi >= 0 && r.hit && md >= r.dist) mi = -1;
     mobTag = (mi >= 0 && mobs[mi].type == MOB_SHEERHA) ? "SHEERHA" : NULL;
+    float bdist = 0; int bh = boss_ray(5.0f, &bdist); /* nisan alinan boss */
+    if (bh && r.hit && bdist >= r.dist) bh = 0;
+    if (bh && mi >= 0 && bdist >= md) bh = 0;
+    if (bh) { mi = -1; mobTag = "KARA SHEERHA"; }
     if (B & PSP_CTRL_RTRIGGER) { /* R: kir / saldir */
-        if (mi >= 0) {
+        if (bh) {
+            brk_p = 0;
+            if (atkcd <= 0) {
+                atkcd = 0.45f; boss_hit(mode == 0 ? 12.0f : weapon_damage());
+                if (mode == 1) { exh += 0.1f; if (tool_kind(inv[hot].id) >= 0) wear(tool_kind(inv[hot].id) == 3 ? 1 : 2); }
+            }
+        } else if (mi >= 0) {
             brk_p = 0;
             if (atkcd <= 0) { atkcd = 0.45f; attack_mob(&mobs[mi]); }
         } else if (r.hit && !unbreakable(gb(r.x, r.y, r.z))) {
@@ -4876,6 +5010,382 @@ static void update_mobs(float dt) {
         }
         if (bl && m->e.ground && (wx || wz)) m->e.vy = 7.5f;
         if (m->e.y < -10) m->alive = 0;
+    }
+}
+/* ================= KARA SHEERHA: karanlik dunya boss'u ================= */
+static float wrapa(float a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }
+static float boss_dist(void) { float dx = pl.x - boss.x, dz = pl.z - boss.z; return sqrtf(dx * dx + dz * dz) + 0.001f; }
+static void boss_turn(float tx, float tz, float rate, float dt) {
+    float want = atan2f(-(tx - boss.x), -(tz - boss.z));
+    float d = wrapa(want - boss.yaw), s = rate * dt;
+    boss.yaw += clampf(d, -s, s);
+}
+static void boss_ground(float dt) { /* arenada duz; disarida en cok bir blok yukselir */
+    float ax = boss.x - (boss.cx + .5f), az = boss.z - (boss.cz + .5f), fl;
+    if (ax * ax + az * az < (ARENA_R + 3.0f) * (ARENA_R + 3.0f)) fl = (float)boss.cy;
+    else {
+        int xi = (int)floorf(boss.x), zi = (int)floorf(boss.z);
+        fl = boss.y;
+        if (xi >= 0 && zi >= 0 && xi < WX && zi < WZ && topy[xi + WX * zi] >= 0) fl = topy[xi + WX * zi] + 1.0f;
+        if (fl > boss.y + 1.2f) fl = boss.y; /* yoldaki yuksek engeller ezilir */
+    }
+    boss.y += (fl - boss.y) * clampf(12 * dt, 0, 1);
+}
+static void boss_step_snd(float spd, float dt) {
+    if (spd > 0.5f) {
+        boss.stepT -= dt;
+        if (boss.stepT <= 0) {
+            boss.stepT = clampf(1.5f / spd, 0.22f, 0.9f);
+            snd_at(SN_TANK, boss.x, boss.y + .3f, boss.z, 1.0f, 0.5f + rndf() * 0.08f);
+            boss.shk = fmaxf(boss.shk, 0.08f);
+        }
+    } else boss.stepT = 0.1f;
+    boss.wheel += spd * dt * 0.8f;
+}
+static void boss_move(float vx, float vz, float dt) {
+    boss.x = clampf(boss.x + vx * dt, 3, WX - 3); boss.z = clampf(boss.z + vz * dt, 3, WZ - 3);
+}
+static void boss_smash(int maxn) { /* govdenin kapladigi bloklari ezer */
+    int n = 0;
+    int x0 = (int)floorf(boss.x - BOSS_R), x1 = (int)floorf(boss.x + BOSS_R);
+    int z0 = (int)floorf(boss.z - BOSS_R), z1 = (int)floorf(boss.z + BOSS_R);
+    int y0 = (int)floorf(boss.y + 0.1f), y1 = (int)floorf(boss.y + 2.9f);
+    for (int y = y0; y <= y1 && n < maxn; y++)
+        for (int z = z0; z <= z1 && n < maxn; z++)
+            for (int x = x0; x <= x1 && n < maxn; x++) {
+                float dx = x + .5f - boss.x, dz = z + .5f - boss.z;
+                if (dx * dx + dz * dz > (BOSS_R + 0.5f) * (BOSS_R + 0.5f)) continue;
+                u8 b = gb(x, y, z);
+                if (b == AIR || unbreakable(b) || is_water(b) || b == FIRE) continue;
+                if (n == 0) snd_at(mat_snd(b), x + .5f, y + .5f, z + .5f, 1.0f, 0.6f);
+                spawn_particles(x, y, z, b);
+                sb(x, y, z, AIR); n++;
+            }
+}
+static void boss_push(void) { /* oyuncu bossun icine giremez */
+    float dx = pl.x - boss.x, dz = pl.z - boss.z, d = sqrtf(dx * dx + dz * dz) + 0.001f;
+    float lim = BOSS_R + 0.35f, h = 1.3f + 1.6f * boss.rise;
+    if (d < lim && pl.y < boss.y + h && pl.y + 1.8f > boss.y) {
+        pl.x = boss.x + dx / d * lim; pl.z = boss.z + dz / d * lim;
+        float vn = pl.vx * dx / d + pl.vz * dz / d;
+        if (vn < 0) { pl.vx -= vn * dx / d; pl.vz -= vn * dz / d; }
+    }
+}
+/* nisan isini bossu (govde + kafa) buluyor mu */
+static int boss_ray(float reach, float *dist) {
+    if (cur_dim != 1 || !boss.on || boss.dead || boss.state == BS_DEAD) return 0;
+    float dx, dy, dz; look_dir(&dx, &dy, &dz);
+    float ex = pl.x, ey = pl.y + eyeH, ez = pl.z;
+    float fx = -sinf(boss.yaw), fz = -cosf(boss.yaw), hzw = lerp(0.2f, 2.25f, boss.rise), bh = 1.3f + 1.6f * boss.rise;
+    for (float t = 0.3f; t < reach; t += 0.15f) {
+        float x = ex + dx * t, y = ey + dy * t, z = ez + dz * t;
+        float bx = x - boss.x, bz = z - boss.z;
+        if (bx * bx + bz * bz < (BOSS_R + 0.1f) * (BOSS_R + 0.1f) && y > boss.y && y < boss.y + bh) { *dist = t; return 1; }
+        if (boss.rise > 0.1f) {
+            float hx = x - (boss.x + fx * hzw), hz = z - (boss.z + fz * hzw);
+            if (hx * hx + hz * hz < 1.0f && y > boss.y + 0.5f && y < boss.y + 2.4f) { *dist = t; return 1; }
+        }
+    }
+    return 0;
+}
+static void boss_wake(void) {
+    boss.state = BS_WAKE; boss.t = 0; boss.shk = 0.7f;
+    snd(SN_RUMBLE, 1.0f, 0.8f);
+    say("BIR SEY UYANIYOR...");
+}
+static void boss_blink(void) { /* isik hizinda oyuncunun onunde belirir */
+    float fx = -sinf(yaw), fz = -cosf(yaw);
+    boss.sx = boss.x; boss.sz = boss.z;
+    boss.tx = pl.x + fx * 5.2f; boss.tz = pl.z + fz * 5.2f;
+    boss.state = BS_BLINK; boss.t = 0; boss.heard = 0; boss.moved = 0;
+    snd(SN_FUSE, 1.0f, 0.45f);
+}
+static void boss_start_roar(void) {
+    boss.state = BS_ROAR; boss.t = 0; boss.atk = BA_NONE; boss.beamOn = 0;
+    snd(SN_ROAR, 1.0f, 0.8f); boss.shk = 1.0f;
+    boss_pillars_sb(1); /* arena sutunlari yanar */
+    say("BOSS SAVASI!");
+}
+static void boss_cancel_fight(void) {
+    boss.state = BS_LEAVE; boss.sleepy = 1; boss.atk = BA_NONE; boss.beamOn = 0; boss.hp = BOSS_HP;
+    boss.phase2 = 0; boss.cool = 8; boss.vuln = 0;
+    boss_pillars_sb(0);
+    say("KARA SHEERHA GERI CEKILDI");
+}
+static void boss_die(void) {
+    boss.state = BS_DEAD; boss.t = 0; boss.atk = BA_NONE; boss.beamOn = 0; boss.rear = 0;
+    snd(SN_ROAR, 1.0f, 0.55f); snd(SN_RUMBLE, 1.0f, 0.7f); boss.shk = 1.0f;
+    say("KARA SHEERHA YENILDI!");
+}
+static void boss_open_portal(void) { /* arena ortasinda eve donus portali: gercek cerceve bloklari */
+    int cx = boss.cx, cz = boss.cz, y0 = boss.cy;
+    sb(cx, y0 - 1, cz, BEDROCK); /* yenildi isareti */
+    for (int x = -2; x <= 2; x++)
+        for (int y = 0; y <= 4; y++) sb(cx + x, y0 + y, cz, (x == -2 || x == 2 || y == 4) ? FRAME : AIR);
+}
+/* oyuncunun sesi: uyurken ve uyanik beklerken bossu ceker */
+static void boss_noise(float amt) {
+    if (cur_dim != 1 || !boss.on || boss.dead) return;
+    float d = boss_dist();
+    if (boss.state == BS_SLEEP) {
+        if (d < ALERT_R) boss.alert += amt * (1.0f - d / ALERT_R) * 1.4f;
+    } else if (boss.state == BS_HUNT) {
+        if (boss.cool <= 0 && amt >= 0.3f && d < ALERT_R + 8) { boss.heard += amt * (1.0f - 0.6f * d / (ALERT_R + 8)); boss.quiet = 0; }
+    } else if (boss.state == BS_STARE) {
+        if (amt >= 0.3f) boss.moved = 1;
+    }
+}
+static void boss_blast(int cx, int cy, int cz) {
+    if (cur_dim != 1 || !boss.on || boss.dead) return;
+    float dx = boss.x - cx - .5f, dy = boss.y + 1.4f - cy - .5f, dz = boss.z - cz - .5f;
+    if (dx * dx + dy * dy + dz * dz < 64.0f) boss_hit(20.0f);
+}
+static void boss_hit(float dmg) {
+    if (!boss.on || boss.dead || cur_dim != 1) return;
+    switch (boss.state) {
+    case BS_SLEEP: boss.alert = 2.0f; return;                  /* vurulan kubbe uyanir */
+    case BS_HUNT: case BS_STARE: boss_start_roar(); return;   /* hareket: savas baslar */
+    case BS_FIGHT: break;
+    default: return;
+    }
+    if (boss.vuln) dmg *= 1.5f;
+    boss.hp -= dmg; boss.hurt = 0.18f;
+    snd_at(SN_HIT, boss.x, boss.y + 1.2f, boss.z, 1.0f, 0.55f);
+    if (boss.hp <= 0) { boss.hp = 0; boss_die(); return; }
+    if (!boss.phase2 && boss.hp <= BOSS_HP * 0.5f) { /* ikinci evre: hizlanir */
+        boss.phase2 = 1; boss.atk = BA_REST; boss.at = 0; boss.restLen = 1.6f; boss.beamOn = 0; boss.vuln = 0;
+        snd(SN_ROAR, 1.0f, 1.15f); boss.shk = 1.0f;
+        say("KARA SHEERHA OFKELENDI!");
+    }
+}
+static float boss_rev_t(void) { return boss.phase2 ? 0.95f : 1.3f; }
+static float boss_lock_t(void) { return boss_rev_t() - 0.55f; }
+static void boss_pick_attack(float d) {
+    int a = (d > 12.0f || (boss.last != BA_LASER && rndf() < 0.45f)) ? BA_LASER : BA_REV;
+    if (boss.last == a && rndf() < 0.6f) a = (a == BA_LASER) ? BA_REV : BA_LASER;
+    boss.last = a; boss.atk = a; boss.at = 0; boss.sub = 0; boss.hitDone = 0; boss.openM = 0; boss.beamOn = 0;
+    boss.combo = boss.phase2 ? 1 : 0;
+    snd_at(SN_CHARGE, boss.x, boss.y + 1.2f, boss.z, 1.0f, a == BA_LASER ? 1.0f : 0.6f);
+}
+#define BEAM_FWD 3.05f
+#define BEAM_Y 1.25f
+static void boss_laser(float dt) {
+    float aimT = boss.phase2 ? 0.9f : 1.15f, fireT = boss.phase2 ? 2.0f : 1.5f;
+    boss.at += dt;
+    boss_turn(pl.x, pl.z, boss.sub == 0 ? 4.0f : (boss.phase2 ? 1.35f : 0.9f), dt);
+    if (boss.sub == 0) {
+        boss.openM = clampf(boss.at / aimT, 0, 1);
+        if (boss.at >= aimT) { boss.sub = 1; boss.at = 0; boss.lsnd = 0; }
+        return;
+    }
+    boss.openM = 1;
+    float fx = -sinf(boss.yaw), fz = -cosf(boss.yaw);
+    float mx = boss.x + fx * BEAM_FWD, my = boss.y + BEAM_Y, mz = boss.z + fz * BEAM_FWD;
+    float tx = pl.x - mx, ty = pl.y + 1.0f - my, tz = pl.z - mz, hd = sqrtf(tx * tx + tz * tz) + 0.01f;
+    float wp = clampf(atan2f(ty, hd), -0.7f, 0.4f);
+    boss.aimP += clampf(wp - boss.aimP, -1.2f * dt, 1.2f * dt);
+    float cp = cosf(boss.aimP), sp = sinf(boss.aimP), dx = fx * cp, dy = sp, dz = fz * cp, L = 0;
+    int hit = 0, hx = 0, hy = 0, hz = 0;
+    for (; L < 46.0f; L += 0.5f) { /* isin ilk dolu bloga kadar gider: blok arkasina sigin */
+        float px = mx + dx * L, py = my + dy * L, pz = mz + dz * L;
+        int bx = (int)floorf(px), by = (int)floorf(py), bz = (int)floorf(pz);
+        if (py < 0) break;
+        if (solid_b(gb(bx, by, bz))) { hit = 1; hx = bx; hy = by; hz = bz; break; }
+    }
+    boss.beamLen = L; boss.beamHit = hit; boss.beamOn = 1;
+    float qx = pl.x - mx, qy = pl.y + 0.9f - my, qz = pl.z - mz;
+    float t = clampf(qx * dx + qy * dy + qz * dz, 0, L);
+    qx -= dx * t; qy -= dy * t; qz -= dz * t;
+    if (qx * qx + qy * qy + qz * qz < 0.72f) hurt(boss.phase2 ? 4.0f : 3.0f);
+    if (hit && boss.burnT <= 0) { /* isin vurdugu blogu eritir (arena zemini haric) */
+        u8 b = gb(hx, hy, hz);
+        if (!unbreakable(b) && hy >= boss.cy) { spawn_particles(hx, hy, hz, b); sb(hx, hy, hz, AIR); }
+        boss.burnT = 0.35f;
+    }
+    boss.lsnd -= dt;
+    if (boss.lsnd <= 0) { boss.lsnd = 0.8f; snd_at(SN_LASER, mx, my, mz, 1.0f, 1.0f); }
+    boss.shk = fmaxf(boss.shk, 0.12f);
+    if (boss.at >= fireT) { boss.beamOn = 0; boss.openM = 0; boss.atk = BA_REST; boss.at = 0; boss.restLen = 1.0f; boss.vuln = 0; }
+}
+static void boss_rev(float dt) { /* hucum oncesi: geri cekilir, tekerler doner, yol yere isaretlenir */
+    float revT = boss_rev_t(), lockAt = boss_lock_t();
+    boss.at += dt; boss.wheel += dt * 25; boss.shk = fmaxf(boss.shk, 0.15f);
+    if (boss.at < lockAt) {
+        float dx = pl.x - boss.x, dz = pl.z - boss.z, d = sqrtf(dx * dx + dz * dz) + 0.001f;
+        boss_turn(pl.x, pl.z, 5.0f, dt);
+        boss_move(-dx / d * 1.2f, -dz / d * 1.2f, dt);
+        boss.dirx = dx / d; boss.dirz = dz / d; boss.rushTot = clampf(d + 16.0f, 20.0f, 44.0f);
+    } else boss_turn(boss.x + boss.dirx * 10, boss.z + boss.dirz * 10, 9.0f, dt);
+    if ((int)(boss.at / 0.25f) != (int)((boss.at - dt) / 0.25f)) snd_at(SN_TANK, boss.x, boss.y + .3f, boss.z, 1.0f, 0.45f);
+    if (boss.at >= revT) {
+        boss.atk = BA_RUSH; boss.at = 0; boss.rushLeft = boss.rushTot; boss.hitDone = 0;
+        boss.yaw = atan2f(-boss.dirx, -boss.dirz);
+        snd(SN_ROAR, 0.7f, 1.3f);
+    }
+}
+static void boss_rush(float dt) { /* sarjli hucum: yoldaki her seyi ezer, oyuncunun uzerinden gecer */
+    float spd = boss.phase2 ? 22.0f : 18.0f, step = spd * dt;
+    if (step > boss.rushLeft) step = boss.rushLeft;
+    float ox = boss.x, oz = boss.z;
+    boss.x = clampf(boss.x + boss.dirx * step, 3, WX - 3); boss.z = clampf(boss.z + boss.dirz * step, 3, WZ - 3);
+    boss.rushLeft -= step;
+    if (fabsf(boss.x - ox) + fabsf(boss.z - oz) < step * 0.5f) boss.rushLeft = 0; /* dunya kenarina carpti */
+    boss.wheel += dt * 40; boss.shk = fmaxf(boss.shk, 0.4f);
+    boss_step_snd(spd, dt);
+    float dx = pl.x - boss.x, dz = pl.z - boss.z, d = sqrtf(dx * dx + dz * dz);
+    if (!boss.hitDone && d < BOSS_R + 0.6f && fabsf(pl.y - boss.y) < 3.0f) {
+        boss.hitDone = 1; hurt(boss.phase2 ? 10.0f : 8.0f);
+        float sx = -boss.dirz, sz = boss.dirx, side = (dx * sx + dz * sz) >= 0 ? 1.0f : -1.0f;
+        pl.vx = boss.dirx * 10 + sx * side * 8; pl.vz = boss.dirz * 10 + sz * side * 8; pl.vy = 9.0f; pl.ground = 0;
+        snd(SN_HIT, 1.0f, 0.5f);
+    }
+    boss_smash(40);
+    if (boss.rushLeft <= 0.01f) {
+        if (boss.phase2 && boss.combo > 0) { boss.combo = 0; boss.atk = BA_REV; boss.at = 0; boss.hitDone = 0; }
+        else {
+            boss.atk = BA_REST; boss.at = 0; boss.restLen = boss.phase2 ? 1.4f : 2.0f; boss.vuln = 1; /* yorgun: daha cok hasar */
+            snd_at(SN_GROAN, boss.x, boss.y + 1.0f, boss.z, 1.0f, 0.4f);
+        }
+    }
+}
+static void boss_update(float dt) {
+    if (cur_dim != 1 || !boss.on) { boss.light = fmaxf(0, boss.light - dt); boss.shake = 0; return; }
+    if (boss.hurt > 0) boss.hurt -= dt;
+    if (boss.burnT > 0) boss.burnT -= dt;
+    if (boss.bump > 0) boss.bump -= dt;
+    if (boss.cool > 0) boss.cool -= dt;
+    boss.shk = fmaxf(0, boss.shk - dt * 1.3f);
+    float dc = sqrtf((pl.x - boss.cx - .5f) * (pl.x - boss.cx - .5f) + (pl.z - boss.cz - .5f) * (pl.z - boss.cz - .5f));
+    float want = (boss.state >= BS_ROAR || boss.dead) && dc < ARENA_R + 14 ? 1.0f : 0.0f;
+    boss.light += clampf(want - boss.light, -dt * 0.5f, dt * 0.45f);
+    float bd = boss_dist();
+    boss.shake = boss.shk * clampf(1.0f - bd / 36.0f, 0, 1);
+    if (boss.dead) { /* yenildi: arena ortasindaki portal */
+        int cx = boss.cx, cz = boss.cz;
+        int inside = pl.x > cx - 1 && pl.x < cx + 2 && pl.z > cz - 0.3f && pl.z < cz + 1.3f && pl.y > boss.cy - 0.6f && pl.y < boss.cy + 4;
+        if (!inside) { zp_latch = 0; zp_t = fmaxf(0, zp_t - dt * 2); }
+        else if (!zp_latch) {
+            if (zp_t == 0) snd(SN_PORTAL, 1.0f, 0.9f);
+            zp_t += dt;
+            if (zp_t >= 1.6f) { travel(); zp_t = 0; zp_latch = 1; }
+        }
+        return;
+    }
+    switch (boss.state) {
+    case BS_SLEEP:
+        boss.rise = 0; boss.alert = fmaxf(0, boss.alert - dt * 0.2f);
+        boss.snore -= dt;
+        if (boss.snore <= 0) { boss.snore = 6 + rndf() * 4; snd_at(SN_GROAN, boss.x, boss.y + 0.8f, boss.z, 0.9f, 0.32f); }
+        if (!boss.told && bd < 24) { boss.told = 1; say("KARANLIKTA BIR SEY HORLUYOR..."); }
+        boss_push();
+        if (boss.alert >= 1.0f) boss_wake();
+        break;
+    case BS_WAKE:
+        boss.t += dt; boss.rise = clampf(boss.t / 3.6f, 0, 1);
+        boss.shk = fmaxf(boss.shk, 0.1f + 0.35f * (1 - boss.rise));
+        if ((int)(boss.t / 0.3f) != (int)((boss.t - dt) / 0.3f))
+            spawn_particles((int)boss.x + (int)(rnd() % 5) - 2, boss.cy - 1, (int)boss.z + (int)(rnd() % 5) - 2, DARKROCK);
+        boss_push();
+        if (boss.t >= 3.6f) {
+            snd(SN_ROAR, 0.8f, 0.9f);
+            boss.state = BS_HUNT; boss.t = 0; boss.heard = 0; boss.quiet = 0; boss.wander = 0; boss.cool = 2.0f;
+        }
+        break;
+    case BS_HUNT: { /* uyanik: arenada dolasir, dinler */
+        boss.rise = 1; boss.quiet += dt; boss.heard = fmaxf(0, boss.heard - dt * 0.15f);
+        boss.wander -= dt;
+        if (boss.wander <= 0) {
+            boss.wander = 2 + rndf() * 3;
+            float a = rndf() * 2 * PI, r = rndf() * ARENA_R * 0.6f;
+            boss.tx = boss.cx + .5f + cosf(a) * r; boss.tz = boss.cz + .5f + sinf(a) * r;
+        }
+        float dx = boss.tx - boss.x, dz = boss.tz - boss.z, d = sqrtf(dx * dx + dz * dz), spd = 0;
+        if (d > 1.0f) { boss_turn(boss.tx, boss.tz, 1.6f, dt); spd = 1.5f; boss_move(-sinf(boss.yaw) * spd, -cosf(boss.yaw) * spd, dt); }
+        boss_step_snd(spd, dt); boss_ground(dt); boss_smash(6); boss_push();
+        if (boss.cool <= 0 && boss.heard >= 0.6f) boss_blink();
+        else if (boss.quiet > 40.0f) { boss.state = BS_LEAVE; boss.sleepy = 1; }
+        break; }
+    case BS_BLINK: { /* cok hizli: 0.3 sn'de oyuncunun onune */
+        boss.t += dt;
+        float u = clampf(boss.t / 0.3f, 0, 1), e = u * u * (3 - 2 * u);
+        boss.x = lerp(boss.sx, boss.tx, e); boss.z = lerp(boss.sz, boss.tz, e);
+        boss_turn(pl.x, pl.z, 20.0f, dt); boss_ground(dt); boss_smash(30);
+        if (boss.t >= 0.3f) {
+            boss.state = BS_STARE; boss.t = 0; boss.moved = 0;
+            snd_at(SN_GROAN, boss.x, boss.y + 1.0f, boss.z, 1.0f, 0.4f);
+            say("KIMILDAMA...");
+        }
+        break; }
+    case BS_STARE: { /* sadece bakar; kimildarsan savas, kimildamazsan ilgisini kaybeder */
+        boss.t += dt; boss_turn(pl.x, pl.z, 10.0f, dt); boss_ground(dt); boss_push();
+        float spd = sqrtf(pl.vx * pl.vx + pl.vz * pl.vz);
+        if (boss.t > 0.9f && (spd > 0.9f || !pl.ground || boss.moved)) boss_start_roar();
+        else if (boss.t > 7.5f) { boss.state = BS_LEAVE; boss.sleepy = 0; boss.cool = 6.0f; say("ILGISINI KAYBETTI..."); }
+        break; }
+    case BS_LEAVE: { /* arenanin ortasina doner */
+        float tx = boss.cx + .5f, tz = boss.cz + .5f, dx = tx - boss.x, dz = tz - boss.z, d = sqrtf(dx * dx + dz * dz) + 0.001f;
+        float spd = d > 1.5f ? 7.0f : 0.0f;
+        boss_turn(tx, tz, 4.0f, dt); boss_move(dx / d * spd, dz / d * spd, dt);
+        boss_step_snd(spd, dt); boss_ground(dt); boss_smash(8); boss_push();
+        if (d <= 1.5f) {
+            if (boss.sleepy) { boss.state = BS_SETTLE; boss.t = 0; }
+            else { boss.state = BS_HUNT; boss.heard = 0; boss.quiet = 0; boss.wander = 0; }
+        }
+        break; }
+    case BS_SETTLE: /* tekrar uykuya dalar */
+        boss.rise = clampf(boss.rise - dt / 2.5f, 0, 1); boss_ground(dt); boss_push();
+        if (boss.rise <= 0) { boss.state = BS_SLEEP; boss.alert = 0; boss.yaw = PI; }
+        break;
+    case BS_ROAR:
+        boss.t += dt; boss.rear = sinf(PI * clampf(boss.t / 2.6f, 0, 1));
+        boss.shk = fmaxf(boss.shk, 0.7f);
+        boss_turn(pl.x, pl.z, 4.0f, dt); boss_ground(dt); boss_push();
+        if (boss.t >= 2.6f) { boss.state = BS_FIGHT; boss.atk = BA_NONE; boss.cool = 1.2f; boss.rear = 0; boss.far = 0; }
+        break;
+    case BS_FIGHT: {
+        boss.rise = 1;
+        float spd = 0;
+        if (dc > ARENA_R + 22) { boss.far += dt; if (boss.far > 6.0f) { boss_cancel_fight(); break; } } else boss.far = 0;
+        if (boss.atk == BA_NONE) {
+            boss_turn(pl.x, pl.z, boss.phase2 ? 3.6f : 2.8f, dt);
+            float dx = (pl.x - boss.x) / bd, dz = (pl.z - boss.z) / bd;
+            float want2 = bd > 8.5f ? 1.0f : (bd < 4.5f ? -0.6f : 0.0f);
+            spd = (boss.phase2 ? 4.6f : 3.6f) * want2;
+            boss_move(dx * spd, dz * spd, dt);
+            if (boss.cool <= 0) boss_pick_attack(bd);
+            if (bd < BOSS_R + 1.0f && boss.bump <= 0 && fabsf(pl.y - boss.y) < 2.5f) { /* yaklasana toslar */
+                boss.bump = 1.3f; hurt(4.0f);
+                pl.vx += dx * 9; pl.vz += dz * 9; pl.vy = 5.0f;
+                snd_at(SN_HIT, boss.x, boss.y + 1.0f, boss.z, 1.0f, 0.6f);
+            }
+        } else if (boss.atk == BA_LASER) boss_laser(dt);
+        else if (boss.atk == BA_REV) boss_rev(dt);
+        else if (boss.atk == BA_RUSH) boss_rush(dt);
+        else { /* BA_REST: durup soluklanir */
+            boss.at += dt;
+            if (boss.at >= boss.restLen) {
+                boss.atk = BA_NONE; boss.vuln = 0;
+                boss.cool = boss.phase2 ? 1.0f + rndf() * 0.8f : 1.6f + rndf() * 1.2f;
+            }
+        }
+        if (boss.atk != BA_RUSH) { boss_step_snd(spd, dt); boss_smash(14); boss_push(); }
+        boss_ground(dt);
+        break; }
+    case BS_DEAD:
+        boss.t += dt; boss.shk = fmaxf(boss.shk, 0.6f);
+        if ((int)(boss.t / 0.12f) != (int)((boss.t - dt) / 0.12f))
+            spawn_particles((int)boss.x + (int)(rnd() % 5) - 2, (int)boss.y + (int)(rnd() % 3), (int)boss.z + (int)(rnd() % 5) - 2, DARKROCK);
+        if (boss.t >= 4.5f) {
+            boss.dead = 1;
+            snd_at(SN_BOOM, boss.x, boss.y + 1.0f, boss.z, 1.0f, 0.7f);
+            if (mode == 1) {
+                for (int i = 0; i < 5; i++) spawn_item(INGOT_I, boss.x, boss.y + 1.5f, boss.z, rndf() * 4 - 2, 5, rndf() * 4 - 2, 0.5f);
+                for (int i = 0; i < 3; i++) spawn_item(drop_of(DIAMOND), boss.x, boss.y + 1.5f, boss.z, rndf() * 4 - 2, 5, rndf() * 4 - 2, 0.5f);
+            }
+            boss_open_portal();
+            say("PORTAL ACILDI! GIR VE EVE DON");
+        }
+        break;
     }
 }
 static void update_fire(float dt) {
@@ -5238,6 +5748,113 @@ static void draw_mobs(void) {
     }
 }
 
+/* ---------------- KARA SHEERHA cizimi ---------------- */
+static float bjx, bjy, bjz;
+static void ebox(float cx, float cy, float cz, float hx, float hy, float hz, float yw, int r, int g, int b) {
+    int sd = cur_dim; cur_dim = 0; /* parlayan parca: karanlik tonu uygulanmaz */
+    box(cx, cy, cz, hx, hy, hz, yw, r, g, b);
+    cur_dim = sd;
+}
+static void bpart(float lx, float ly, float lz, float hx, float hy, float hz, int r, int g, int b) {
+    float w = boss.yaw, fx = -sinf(w), fz = -cosf(w), rx = cosf(w), rz = -sinf(w);
+    if (boss.hurt > 0) { r = 255; g /= 3; b /= 3; }
+    box(boss.x + rx * lx + fx * lz + bjx, boss.y + ly + bjy, boss.z + rz * lx + fz * lz + bjz, hx, hy, hz, w, r, g, b);
+}
+static void bglow(float lx, float ly, float lz, float hx, float hy, float hz, int r, int g, int b) {
+    float w = boss.yaw, fx = -sinf(w), fz = -cosf(w), rx = cosf(w), rz = -sinf(w);
+    ebox(boss.x + rx * lx + fx * lz + bjx, boss.y + ly + bjy, boss.z + rz * lx + fz * lz + bjz, hx, hy, hz, w, r, g, b);
+}
+static void draw_boss_body(void) {
+    float r = boss.rise, tk = 0.55f + 0.45f * r, rear = boss.rear, k = 1.0f - r;
+    float sink = boss.state == BS_DEAD ? clampf(boss.t / 4.5f, 0, 1) : 0, sh = boss.shk * 0.07f;
+    float pulse = 0.5f + 0.5f * sinf(gt * 9);
+    bjx = sinf(gt * 63) * sh; bjz = cosf(gt * 57) * sh; bjy = -sink * 2.4f + rear * 0.35f;
+    int sd = cur_dim;
+    if (boss.light > 0.4f) cur_dim = 0; /* arena yanarken govde gercek renkleriyle gorunur */
+    for (int s = -1; s <= 1; s += 2) { /* tank palet(ler)i ve tekerler */
+        bpart(s * 1.55f, 0.55f * tk, 0, 0.42f, 0.55f * tk, 2.0f, 24, 24, 30);
+        bpart(s * 1.55f, 1.14f * tk, 0, 0.5f, 0.06f, 2.1f, 40, 40, 48);
+        for (int w = 0; w < 4; w++) {
+            float z = -1.35f + w * 0.9f, ang = boss.wheel + w * 0.9f;
+            bpart(s * 1.98f, 0.5f * tk, z, 0.07f, 0.38f * tk, 0.38f, 72, 74, 84);
+            bpart(s * 2.06f, 0.5f * tk + 0.22f * tk * sinf(ang), z + 0.22f * cosf(ang), 0.05f, 0.07f, 0.07f, 210, 210, 220);
+        }
+    }
+    bpart(0, 0.95f * tk, -0.1f, 1.25f, 0.35f * tk, 1.9f, 40, 40, 48);                        /* alt govde */
+    bpart(0, 1.45f * tk + 0.1f, -0.15f, 1.15f, 0.25f * tk + 0.05f, 1.7f, 80, 82, 94);         /* kabuk: uc kat */
+    bpart(0, 1.85f * tk + 0.2f * r, -0.15f, 0.9f, 0.2f * tk + 0.03f, 1.35f, 70, 72, 84);
+    bpart(0, 2.15f * tk + 0.3f * r, -0.15f, 0.55f, 0.15f * tk, 0.9f, 104, 106, 120);
+    for (int i = -1; i <= 1; i++) bpart(i * 0.45f, 2.3f * tk + 0.3f * r, -0.15f, 0.12f, 0.03f, 0.3f, 56, 58, 68); /* kabuk plakalari */
+    bpart(0, 0.9f * tk, -2.05f, 0.22f, 0.2f * tk, 0.3f, 30, 30, 36);                          /* kuyruk */
+    if (r > 0.1f) { /* kafa: buyuk, kara, kucuk boynuzlu, iki kucuk goz */
+        float hz = lerp(0.2f, 2.25f, r), hy = 1.2f + 0.3f * r + rear * 0.9f, op = boss.openM;
+        int er = 255, eg = 40, eb = 25; float es = 0.11f;
+        switch (boss.state) {
+        case BS_WAKE: er = 150 + (int)(90 * pulse); eg = 80; eb = 10; break;
+        case BS_HUNT: er = 255; eg = 200; eb = 50; break;
+        case BS_BLINK: case BS_STARE: er = 255; eg = 245; eb = 150; es = 0.15f; break;
+        case BS_DEAD: er = 90; eg = 20; eb = 10; es = 0.08f; break;
+        default: break;
+        }
+        bpart(0, hy - 0.1f, hz * 0.55f, 0.55f, 0.5f, 0.35f + hz * 0.3f, 22, 22, 28);        /* boyun */
+        bpart(0, hy, hz, 0.85f, 0.7f, 0.8f, 30, 30, 38);                                      /* kafa */
+        bpart(0, hy - 0.55f - 0.25f * op, hz + 0.2f, 0.7f, 0.18f, 0.62f, 22, 22, 28);        /* alt cene */
+        bpart(0, hy + 0.38f, hz + 0.78f, 0.8f, 0.08f, 0.05f, 14, 14, 18);                    /* kas cizgisi */
+        for (int s = -1; s <= 1; s += 2) {
+            bpart(s * 0.62f, hy + 0.82f, hz - 0.1f, 0.16f, 0.22f, 0.16f, 20, 20, 26);        /* boynuzlar */
+            bpart(s * 0.66f, hy + 1.1f, hz - 0.1f, 0.09f, 0.14f, 0.09f, 54, 54, 64);
+            bglow(s * 0.42f, hy + 0.22f, hz + 0.82f, es, es, 0.02f, er, eg, eb);             /* gozler */
+        }
+        bpart(0, hy - 0.3f - 0.1f * op, hz + 0.81f, 0.5f, 0.1f + 0.1f * op, 0.02f, 8, 6, 8); /* agiz */
+        if (op > 0.05f) bglow(0, hy - 0.3f - 0.1f * op, hz + 0.83f, 0.4f * op, 0.08f + 0.08f * op, 0.02f, 255, 150 + (int)(90 * pulse), 40);
+    }
+    if (k > 0.03f) { /* uyurken: kalkik gri uzuvlar ve ustte turuncu isik cizgileri */
+        for (int s = -1; s <= 1; s += 2)
+            for (int q = -1; q <= 1; q += 2) bpart(s * 2.2f, 0.9f + 0.4f * k, q * 1.0f, 0.1f, 0.35f + 0.5f * k, 0.1f, 70, 72, 82);
+        for (int i = 0; i < 6; i++) {
+            float a = i * 1.047f + 0.3f;
+            ebox(boss.x + cosf(a) * 2.7f, boss.y + 3.3f + 0.4f * sinf((float)i + gt * 2), boss.z + sinf(a) * 2.7f, 0.05f, 0.7f * k, 0.05f, 0, 255, 130, 20);
+        }
+    }
+    cur_dim = sd;
+}
+static void draw_boss_beam(void) {
+    float fx = -sinf(boss.yaw), fz = -cosf(boss.yaw), cp = cosf(boss.aimP), sp = sinf(boss.aimP);
+    float dx = fx * cp, dy = sp, dz = fz * cp;
+    float mx = boss.x + fx * BEAM_FWD, my = boss.y + BEAM_Y, mz = boss.z + fz * BEAM_FWD;
+    float pulse = 0.5f + 0.5f * sinf(gt * 50);
+    for (float L = 0.4f; L < boss.beamLen; L += 0.9f) {
+        ebox(mx + dx * L, my + dy * L, mz + dz * L, 0.28f, 0.28f, 0.28f, 0, 255, 70 + (int)(80 * pulse), 30);
+        ebox(mx + dx * L, my + dy * L, mz + dz * L, 0.13f, 0.13f, 0.13f, 0, 255, 240, 200);
+    }
+    if (boss.beamHit) { float e = 0.55f + 0.2f * pulse; ebox(mx + dx * boss.beamLen, my + dy * boss.beamLen, mz + dz * boss.beamLen, e, e, e, 0, 255, 160, 60); }
+}
+static void draw_boss_warn(void) { /* hucum yolu: yerde kirmizi serit */
+    float yw = atan2f(boss.dirx, boss.dirz), pulse = 0.5f + 0.5f * sinf(gt * 30);
+    int n = (int)(boss.rushTot / 2.0f);
+    for (int i = 1; i <= n; i++)
+        ebox(boss.x + boss.dirx * i * 2.0f, boss.y + 0.08f, boss.z + boss.dirz * i * 2.0f, 1.4f, 0.04f, 1.0f, yw, 200 + (int)(55 * pulse), 20, 20);
+}
+static void draw_boss_portal(void) {
+    float cx = boss.cx + 0.5f, cz = boss.cz + 0.5f, y0 = (float)boss.cy;
+    if (!in_view(cx, y0 + 2, cz, 4.0f)) return;
+    for (int k = 0; k < 8; k++) {
+        float ph = gt * 2.0f + k * 0.8f;
+        ebox(cx, y0 + 0.25f + k * 0.5f, cz, 1.48f, 0.25f, 0.06f, 0, 90 + (int)(70 * sinf(ph)), 20 + (int)(30 * sinf(ph * 1.3f)), 200 + (int)(55 * sinf(ph * 0.7f)));
+    }
+    ebox(cx + sinf(gt * 2) * 0.8f, y0 + 2.0f + sinf(gt * 1.7f) * 1.2f, cz, 0.3f, 0.3f, 0.07f, 0, 230, 160, 255);
+}
+static void draw_boss(void) {
+    if (cur_dim != 1 || !boss.on) return;
+    baton = 1;
+    if (boss.dead) draw_boss_portal();
+    else {
+        if (in_view(boss.x, boss.y + 1.5f, boss.z, 6.5f)) draw_boss_body();
+        if (boss.beamOn) draw_boss_beam();
+        if (boss.state == BS_FIGHT && boss.atk == BA_REV && boss.at >= boss_lock_t()) draw_boss_warn();
+    }
+    bat_flush(); baton = 0;
+}
 static void item_sprite(float cx, float cy, float cz, float hs, float yw, int tile) {
     V3 *v = sceGuGetMemory(6 * sizeof(V3));
     float sn = sinf(yw), cs = cosf(yw), ax = cs * hs, az = -sn * hs;
@@ -5668,6 +6285,16 @@ static void draw_hud(float fps) {
 enum { MN_RESUME, MN_MODE, MN_TIME, MN_DIST, MN_LOOK, MN_AUTOJUMP, MN_SOUND, MN_INFO, MN_HELP, MN_SAVE, MN_LOAD, MN_NEW, MN_QUIT, MN_COUNT };
 static const char *MENU_N[MN_COUNT] = {"DEVAM ET", "OYUN MODU", "ZAMAN", "GORUS MESAFESI", "BAKIS HIZI",
     "OTOMATIK ZIPLA", "SES SEVIYESI", "BILGI GOSTERGESI", "KONTROLLER", "DUNYAYI KAYDET", "DUNYAYI YUKLE", "YENI DUNYA", "OYUNDAN CIK"};
+static void draw_boss_hud(void) {
+    if (cur_dim != 1 || !boss.on || boss.dead || boss.state < BS_ROAR) return;
+    float f = clampf(boss.hp / BOSS_HP, 0, 1);
+    int w = 220, x = (SCR_W - w) / 2, y = 16;
+    ctext(SCR_W / 2, 4, 1, 0xFFFFFFFF, "KARA SHEERHA");
+    rect(x - 2, y - 2, w + 4, 10, RGBA(0, 0, 0, 200));
+    rect(x, y, w, 6, RGBA(60, 10, 10, 255));
+    rect(x, y, (int)(w * f), 6, boss.phase2 ? RGBA(255, 110, 20, 255) : RGBA(220, 40, 30, 255));
+    rect(x + w / 2, y - 2, 1, 10, RGBA(255, 255, 255, 120)); /* ikinci evre cizgisi */
+}
 static void draw_menu(void) {
     rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, 160));
     logo(SCR_W / 2, 8, 3, 0xFF55FF55);
@@ -5972,7 +6599,7 @@ static void frame(float dt, float fps) {
     for (int i = 0; i < 3; i++) sk[i] = (u8)lerp(nc[i], dc[i], dayf);
     u32 skyc = RGBA(sk[0], sk[1], sk[2], 255);
     if (headW) skyc = RGBA(20, 60, 160, 255);
-    if (cur_dim) skyc = cur_dim == 2 ? RGBA(46, 6, 6, 255) : RGBA(0, 0, 0, 255);
+    if (cur_dim) skyc = cur_dim == 2 ? RGBA(46, 6, 6, 255) : RGBA((int)(30 * boss.light), (int)(9 * boss.light), (int)(5 * boss.light), 255);
     sceGuStart(GU_DIRECT, list);
     sceGuDisable(GU_TEXTURE_2D); setup_tex();
     sceGuDisable(GU_CULL_FACE);
@@ -5988,6 +6615,9 @@ static void frame(float dt, float fps) {
         int lamp = inv[hot].id == GLOW;
         fogfar = lamp ? 24.0f : 11.0f; fognear = lamp ? 5.0f : 1.5f;
         if (cur_dim == 2) { fogfar = 44.0f; fognear = 14.0f; } /* Zigher: magma isigi ile daha genis gorus */
+        if (cur_dim == 1 && boss.light > 0) { /* boss savasi: arena aydinlanir */
+            fogfar = lerp(fogfar, 56.0f, boss.light); fognear = lerp(fognear, 24.0f, boss.light);
+        }
     }
     cam_update(fovy, fogfar);
     if (!headW && !cur_dim) { /* gunes, ay, yildizlar: bakis yonune gore */
@@ -6017,6 +6647,7 @@ static void frame(float dt, float fps) {
         float ddx = pl.x - cave.x, ddz = pl.z - cave.z, amp = 0.014f * clampf(1 - sqrtf(ddx * ddx + ddz * ddz) / 24, 0, 1);
         shp = sinf(gt * 47) * amp; shy = sinf(gt * 39) * amp;
     }
+    if (cur_dim == 1 && boss.shake > 0) { shp += sinf(gt * 53) * 0.02f * boss.shake; shy += sinf(gt * 47 + 1) * 0.02f * boss.shake; }
     sceGumRotateX(-pitch - shp); sceGumRotateY(-yaw - shy);
     ScePspFVector3 tr = {-pl.x, -(pl.y + eyeH), -pl.z};
     sceGumTranslate(&tr);
@@ -6032,6 +6663,7 @@ static void frame(float dt, float fps) {
     draw_cave();
     draw_fallers();
     draw_mobs();
+    draw_boss();
     draw_items();
     draw_ptnt();
     draw_particles();
@@ -6060,6 +6692,7 @@ static void frame(float dt, float fps) {
     /* 2D */
     sceGuDisable(GU_DEPTH_TEST); sceGuDisable(GU_FOG);
     if (dayf < 0.95f && !cur_dim) rect(0, 0, SCR_W, SCR_H, RGBA(5, 8, 40, (int)((1 - dayf) * 105)));
+    if (cur_dim == 1 && boss.light > 0) rect(0, 0, SCR_W, SCR_H, RGBA(120, 40, 10, (int)(26 * boss.light))); /* sicak arena isigi */
     flush2d();
     if (state == ST_PLAY) draw_hand();
     if (headW) rect(0, 0, SCR_W, SCR_H, RGBA(20, 60, 160, 90));
@@ -6068,7 +6701,7 @@ static void frame(float dt, float fps) {
     if (portal_t > 0) rect(0, 0, SCR_W, SCR_H, RGBA(14, 0, 24, (int)(255 * clampf(portal_t / 1.1f, 0, 1))));
     if (zp_t > 0) rect(0, 0, SCR_W, SCR_H, RGBA(130, 30, 190, (int)(230 * clampf(zp_t / 1.5f, 0, 1))));
     if (fade_in > 0) rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * clampf(fade_in, 0, 1))));
-    if (state == ST_PLAY || state == ST_DEAD) draw_hud(fps);
+    if (state == ST_PLAY || state == ST_DEAD) { draw_hud(fps); draw_boss_hud(); }
     if (state == ST_MENU) draw_menu();
     else if (state == ST_INV) draw_inv();
     else if (state == ST_CRAFT) draw_craft();
@@ -6235,6 +6868,7 @@ int main(void) {
             update_time(dt);
             update_player(dt, &pad, pr);
             update_mobs(dt);
+            boss_update(dt);
             update_items(dt);
             update_fire(dt); update_ptnt(dt); update_particles(dt);
             sim_update(dt);
