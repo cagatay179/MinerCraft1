@@ -27,7 +27,8 @@
  *   Kova: L ile su kaynagi al / dok. Su akar, kum ve cakil yavasca duser.
  *
  * KARANLIK DUNYA
- *   Her dunyada dogma noktasinin yakininda bir magara kapisi ve bir kirik portal harabesi
+ *   Her dunyanin kenarlarinda dag duvari vardir; magara kapisi kuzey kenardaki dagin onunde (tam ortada
+ *   ya da kosede) durur. Dogma noktasinin yakininda ayrica bir kirik portal harabesi bulunur.
  *   vardir. Elmasla kapinin onundeki tasa L (ya da elmasi tasin onune at) -> kapi acilir,
  *   icerideki kara portala gir. Harabedeki sandikta en az bir elmas bulunur.
  *   Dokular ve envanter ikonlari program acilirken kodla uretilir (ek dosya gerekmez)
@@ -3385,6 +3386,82 @@ static void find_site(int mind, int maxd, int r, int lox, int hix, int loz, int 
         if (score < best) { best = score; *ox = x; *oz = z; *oy = avg + 1; }
     }
 }
+/* ---- dunya kenari dag seti + magara yerlesimi ----
+ * Dunyanin dort kenarinda RIM_W blok genisliginde dag duvari yukselir. Magara kapisi zorunlu olarak
+ * kuzey kenardaki bu dagin onunde durur (kapi guneye bakar, dag kapinin arkasinda yukselir):
+ *   CAVE_PLACE 1: kuzey kenarin tam ortasi,  2: kuzey bati ya da kuzey dogu kose,  0: rastgele secim */
+#define CAVE_PLACE 0
+#define RIM_W 22
+#define CAVE_EDGE_Z 11
+/* (x,z) sutununun dag duvariyla yukselmis yuksekligi; kapinin onundeki koridor bos birakilir */
+static int rim_height(int x, int z, int h) {
+    int e = x;
+    if (z < e) e = z;
+    if (WX - 1 - x < e) e = WX - 1 - x;
+    if (WZ - 1 - z < e) e = WZ - 1 - z;
+    if (e >= RIM_W) return h;
+    float t = 1.0f - (float)e / RIM_W, s = t * t * (3 - 2 * t);
+    if (cave.on && z >= cave.z + 1) { /* kapinin onu acik kalir, yanlarda dag baslar; koridor uzakta yumusakca soner */
+        float side = clampf((abs(x - cave.x) - 5) / 7.0f, 0, 1);
+        float fade = clampf((cave.z + 40 - z) / 16.0f, 0, 1);
+        s *= 1.0f - (1.0f - side) * fade;
+    }
+    float hp = 44 + fbm2(x * 0.06f + 300, z * 0.06f + 300) * 14;
+    int top = h + (int)(fmaxf(0, hp - h) * s + 0.5f);
+    return top > WY - 4 ? WY - 4 : top;
+}
+/* kapinin onundeki alani kapi seviyesine esitler; cevreye yumusak gecis */
+static void grade_plaza(void) {
+    int sy = cave.y - 1; /* yuzey blogu */
+    for (int z = cave.z + 1; z <= cave.z + 30; z++)
+        for (int x = cave.x - 18; x <= cave.x + 18; x++) {
+            if (x < 1 || x >= WX - 1 || z >= WZ - 1) continue;
+            int ds = abs(x - cave.x) - 7;
+            if (z - cave.z - 14 > ds) ds = z - cave.z - 14;
+            if (ds < 0) ds = 0;
+            float b = clampf(ds / 10.0f, 0, 1);
+            b = b * b * (3 - 2 * b);
+            int h = hmap[x + WX * z], hn = (int)(sy * (1 - b) + h * b + 0.5f);
+            for (int y = (hn < h ? hn : h) + 1; y < WY; y++)
+                if (veg(world[IDX(x, y, z)])) world[IDX(x, y, z)] = AIR;
+            if (hn == h) continue;
+            if (hn > h) for (int y = h; y < hn; y++) world[IDX(x, y, z)] = DIRT;
+            else for (int y = hn + 1; y <= h; y++) world[IDX(x, y, z)] = AIR;
+            world[IDX(x, hn, z)] = hn > SEA + 1 ? GRASS : SAND;
+            hmap[x + WX * z] = hn;
+        }
+}
+static void raise_rim(void) {
+    for (int z = 0; z < WZ; z++)
+        for (int x = 0; x < WX; x++) {
+            int h = hmap[x + WX * z], top = rim_height(x, z, h);
+            if (top <= h) continue;
+            for (int y = h + 1; y < WY; y++)
+                if (veg(world[IDX(x, y, z)])) world[IDX(x, y, z)] = AIR;
+            int near_cave = abs(x - cave.x) <= 12 && z <= cave.z + 1; /* kapi yamaciyla ayni kaya */
+            for (int y = h; y <= top; y++) {
+                u8 b = STONE;
+                if (near_cave) b = vn3(x * 0.37f, y * 0.45f, z * 0.37f) > 0.66f ? DARKROCK : ROCK;
+                else if (y == top && top > 44) b = SNOW;
+                world[IDX(x, y, z)] = b;
+            }
+            hmap[x + WX * z] = top;
+        }
+}
+/* magara kapisi: kuzey kenar dagin onunde, tam ortada ya da koseye yakin */
+static void pick_cave_site(void) {
+    int place = CAVE_PLACE;
+    if (!place) place = 1 + (int)(rnd() & 1);
+    cave.z = CAVE_EDGE_Z;
+    cave.x = place == 1 ? WX / 2 : ((rnd() & 1) ? 14 : WX - 15);
+    int sum = 0, cnt = 0;
+    for (int z = cave.z + 2; z <= cave.z + 14; z += 2)
+        for (int x = cave.x - 6; x <= cave.x + 6; x += 2) { sum += hmap[x + WX * z]; cnt++; }
+    cave.y = sum / cnt + 1;
+    if (cave.y < SEA + 3) cave.y = SEA + 3;
+    if (cave.y > SEA + 9) cave.y = SEA + 9;
+    cave.on = 1;
+}
 /* cizimdeki magara girisi: kaya yamaci, koyu tas cerceve, muhurlu kapi, arkasinda kara portal.
  * Kapi guneye (+z) bakar; onu yosunlu zemin, sunak tasi kapidan uc blok ileride. */
 static void build_cave(int ax, int ay, int az, int dark) {
@@ -3455,6 +3532,7 @@ static void gen_dark(void) {
             float dx = (float)(x - cave.x), dz = (float)(z - cave.z), d = sqrtf(dx * dx + dz * dz);
             float k = clampf((d - 15) / 12.0f, 0, 1);
             int h = (int)(cave.y - 1 + (fbm2(x * 0.035f + 500, z * 0.035f + 500) - 0.5f) * 20 * k + 0.5f);
+            h = rim_height(x, z, h); /* karanlik dunyada da kenarlarda dag */
             if (h < 3) h = 3;
             if (h > WY - 12) h = WY - 12;
             for (int y = 0; y <= h; y++) world[IDX(x, y, z)] = y == 0 ? BEDROCK : STONE;
@@ -3467,10 +3545,9 @@ static void gen_dark(void) {
 static void gen_structures(void) {
     memset(chests, 0, sizeof(chests));
     memset(&cave, 0, sizeof(cave)); memset(&ruin, 0, sizeof(ruin));
-    find_site(24, 40, 8, 12, WX - 13, 10, WZ - 14, 0, 0, 0, &cave.x, &cave.y, &cave.z);
-    if (cave.y < SEA + 2) cave.y = SEA + 2;
-    if (cave.y > WY - 18) cave.y = WY - 18;
-    cave.on = 1;
+    pick_cave_site();   /* kuzey kenar: tam orta ya da kose */
+    grade_plaza();      /* kapinin onu duz */
+    raise_rim();        /* dunya kenarlarinda dag duvari */
     build_cave(cave.x, cave.y, cave.z, 0);
     find_site(16, 34, 6, 10, WX - 11, 10, WZ - 11, cave.x, cave.z, 22, &ruin.x, &ruin.y, &ruin.z);
     if (ruin.y < SEA + 2) ruin.y = SEA + 2;
