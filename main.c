@@ -29,13 +29,14 @@
  * KARANLIK DUNYA
  *   Magara kapisi kuzey kenardaki dagin onunde (tam ortada ya da kosede) durur. Dag yalnizca kapinin
  *   bulundugu kuzey kenarda yukselir; dunyanin geri kalani aciktir. Ayrica sayili bagimsiz tepeler
- *   rastgele yerlere (adalar dahil) yukselir. Dogma noktasinin yakininda kirik bir portal harabesi vardir.
+ *   rastgele yerlere (kiyi yarimadalari dahil) yukselir. Dogma noktasinin yakininda kirik bir portal harabesi vardir.
  *   ANAHTAR CEKIRDEGI (4 elmas + 6 obsidyen, calisma masasinda uretilir) kapinin onundeki tasa
  *   L ile konur (ya da yere atilir) -> muhur cozulur, icerideki kara portala gir.
  *
  * DUNYA (192x192)
- *   Cogu su: genis kenar koyleri, guney denizi, bes gol ve denize serpilmis cok sayida ada
- *   (buyukleri cimli ve agacli, kucukleri kum). Kuzey kenarda dag duvari, guneydogu kosede col.
+ *   Dogal kiyilar: koylar, yarimadalar, duzensiz goller ve kivrilan akarsular; kopuk ada yoktur,
+ *   kara tek parcadir. Kiyida egimli kumsal (genisligi degisir), cakil seritleri ve sig raf.
+ *   Kuzey kenarda dag duvari, guneydogu kosede col.
  *   Eski (128x128) kayitlar yeni boyutla uyumsuzdur; yeni dunya baslatilir.
  *
  * ZIGHER BOYUTU
@@ -2687,112 +2688,184 @@ static void calc_conn(int si) {
 }
 
 /* ---------------- dunya uretimi ---------------- */
-/* ---- yerlesim plani: hedef oranlar ~ %25 su, %20 kum, %45 cim + agac, %10 dag ----
- * Kuzey kenar dag duvari (RIM_W). Kalan alan: yanlarda iki koy (solda ve sagda birer kum ada),
- * guneyde deniz, ortada iki gol, guney-dogu kosede %5'lik col; kiyilarda ~%14 kumsal. */
-#define LAY_SIDE_BASE 16.0f   /* kenar denizinin en dar genisligi */
-#define LAY_SIDE_BAY 26.0f    /* koylerde eklenen genislik */
-#define LAY_SOUTH 24.0f       /* guney deniz genisligi */
-#define LAY_BEACH 3.7f        /* kumsal taban genisligi */
-#define LAY_BEACH_VAR 5.0f    /* gurultuyle eklenen */
-static u8 lay_water[WX * WZ], lay_zone[WX * WZ], lay_dw[WX * WZ], lay_dl[WX * WZ]; /* zone: 0 normal, 1 col, 2 ada */
+/* ---- yerlesim plani ----
+ * Kara / su dagilimi dogal bir gurultu alanindan cikar: dunya kenarindaki denizler gurultuyle
+ * burusur (koylar, yarimadalar, girintiler); icerde duzensiz sekilli goller ve yer yer kivrilan
+ * nehirler olusur. Dairesel sekil yoktur. Ana karaya bagli olmayan kara parcalari (kopuk adalar)
+ * suya cevrilir, cok kucuk gol cukurlari doldurulur.
+ * Kiyi: egimli kumsal (genisligi kiyi boyunca degisir), cakil seritleri, yer yer dogrudan cimli
+ * kiyi; sualtinda kiyidan acildikca yavasca derinlesen sig raf.
+ * Kuzey kenar dag duvari (RIM_W); guneydogu kosede duzensiz bir col. */
+#define LAY_SIDE 21.0f   /* yan denizlerin ortalama kiyi cizgisi (kenara uzaklik) */
+#define LAY_SOUTH 18.0f  /* guney denizin ortalama kiyi cizgisi */
+static u8 lay_water[WX * WZ], lay_zone[WX * WZ], lay_dw[WX * WZ], lay_dl[WX * WZ]; /* zone: 0 normal, 1 col */
+static u8 lay_mark[WX * WZ];
+static int lay_q[WX * WZ], lay_touch;
+/* mesafe alani: 3-4 "chamfer" (gercek uzakliga yakin, kare degil yuvarlak konturlar); birim = 1/3 blok */
 static void dist_field(u8 *d, int target) {
     for (int i = 0; i < WX * WZ; i++) d[i] = lay_water[i] == target ? 0 : 255;
     for (int z = 0; z < WZ; z++)
         for (int x = 0; x < WX; x++) {
             int i = x + WX * z, v = d[i];
-            if (x > 0 && d[i - 1] + 1 < v) v = d[i - 1] + 1;
+            if (x > 0 && d[i - 1] + 3 < v) v = d[i - 1] + 3;
             if (z > 0) {
-                if (d[i - WX] + 1 < v) v = d[i - WX] + 1;
-                if (x > 0 && d[i - WX - 1] + 1 < v) v = d[i - WX - 1] + 1;
-                if (x < WX - 1 && d[i - WX + 1] + 1 < v) v = d[i - WX + 1] + 1;
+                if (d[i - WX] + 3 < v) v = d[i - WX] + 3;
+                if (x > 0 && d[i - WX - 1] + 4 < v) v = d[i - WX - 1] + 4;
+                if (x < WX - 1 && d[i - WX + 1] + 4 < v) v = d[i - WX + 1] + 4;
             }
             d[i] = v > 255 ? 255 : v;
         }
     for (int z = WZ - 1; z >= 0; z--)
         for (int x = WX - 1; x >= 0; x--) {
             int i = x + WX * z, v = d[i];
-            if (x < WX - 1 && d[i + 1] + 1 < v) v = d[i + 1] + 1;
+            if (x < WX - 1 && d[i + 1] + 3 < v) v = d[i + 1] + 3;
             if (z < WZ - 1) {
-                if (d[i + WX] + 1 < v) v = d[i + WX] + 1;
-                if (x < WX - 1 && d[i + WX + 1] + 1 < v) v = d[i + WX + 1] + 1;
-                if (x > 0 && d[i + WX - 1] + 1 < v) v = d[i + WX - 1] + 1;
+                if (d[i + WX] + 3 < v) v = d[i + WX] + 3;
+                if (x < WX - 1 && d[i + WX + 1] + 4 < v) v = d[i + WX + 1] + 4;
+                if (x > 0 && d[i + WX - 1] + 4 < v) v = d[i + WX - 1] + 4;
             }
             d[i] = v > 255 ? 255 : v;
         }
 }
-#define MAXISL 16 /* serpilmis ada sayisi (yan koylerdeki 2 ada ayri) */
-static void make_layout(void) {
-    static const float LK[5][3] = {{0.34f, 0.40f, 17}, {0.64f, 0.60f, 16}, {0.50f, 0.76f, 14}, {0.80f, 0.36f, 13}, {0.18f, 0.72f, 12}};
-    float bayz = 0.55f * WZ;
+#define DFLT(d) ((d) * (1.0f / 3.0f))
+/* 4 komsulu tasma: ayni lay_water degerli bitisik hucreleri lay_mark yapar ve sayisini verir.
+ * Hucreler lay_q[0..n-1] icinde kalir; lay_touch: harita kenarina (kuzey haric) deydi mi */
+static int lay_fill(int start) {
+    u8 v = lay_water[start];
+    int hd = 0, tl = 0;
+    lay_q[tl++] = start; lay_mark[start] = 1; lay_touch = 0;
+    while (hd < tl) {
+        int i = lay_q[hd++], x = i % WX, z = i / WX;
+        if (x == 0 || x == WX - 1 || z == WZ - 1) lay_touch = 1;
+        if (x > 0 && !lay_mark[i - 1] && lay_water[i - 1] == v) { lay_mark[i - 1] = 1; lay_q[tl++] = i - 1; }
+        if (x < WX - 1 && !lay_mark[i + 1] && lay_water[i + 1] == v) { lay_mark[i + 1] = 1; lay_q[tl++] = i + 1; }
+        if (z > 0 && !lay_mark[i - WX] && lay_water[i - WX] == v) { lay_mark[i - WX] = 1; lay_q[tl++] = i - WX; }
+        if (z < WZ - 1 && !lay_mark[i + WX] && lay_water[i + WX] == v) { lay_mark[i + WX] = 1; lay_q[tl++] = i + WX; }
+    }
+    return tl;
+}
+/* alan buruklugu: koordinatlar genis olcekli gurultuyle oynatilir; sekiller dairesel / duz cikmaz */
+static void lay_warp(int x, int z, float *wx, float *wz) {
+    *wx = x + (fbm2(x * 0.035f + 11, z * 0.035f + 53) - 0.5f) * 44.0f;
+    *wz = z + (fbm2(x * 0.035f + 97, z * 0.035f + 7) - 0.5f) * 44.0f;
+}
+/* kara / su maskesini uretir. Dondurdugu deger: ana karadan kopuk oldugu icin suya cevrilen kara orani (binde);
+ * dunyanin ortasi kuzey dag seridine bagli degilse 1000 */
+static int lay_build(int rivers, int lakes) {
+    static u8 tmp[WX * WZ];
     for (int z = 0; z < WZ; z++)
         for (int x = 0; x < WX; x++) {
-            int i = x + WX * z, water = 0, zone = 0;
-            float nz = fbm2(x * 0.05f + 31, z * 0.05f + 77) - 0.5f;
+            int i = x + WX * z, water = 0;
+            lay_zone[i] = 0;
+            if (z < RIM_W) { lay_water[i] = 0; continue; } /* kuzey dag seridi her zaman kara */
+            float wx, wz;
+            lay_warp(x, z, &wx, &wz);
             int e = x < WX - 1 - x ? x : WX - 1 - x;
-            if (z >= RIM_W) {
-                float t = fabsf((z - bayz) / (0.2f * WZ)); if (t > 1) t = 1;
-                float bay = 1.0f - t * t * (3 - 2 * t);
-                if (e < LAY_SIDE_BASE + LAY_SIDE_BAY * bay + nz * 8) water = 1;
-                if (WZ - 1 - z < LAY_SOUTH + nz * 10) water = 1;
-                for (int k = 0; k < 5; k++) {
-                    float dx = x - LK[k][0] * WX, dz = z - LK[k][1] * WZ;
-                    if (sqrtf(dx * dx + dz * dz) < LK[k][2] + nz * 12) water = 1;
-                }
-                float dx = x - 0.66f * WX, dz = z - 0.72f * WZ; /* guney-dogu col */
-                if (!water && sqrtf(dx * dx + dz * dz) < 27 + nz * 10) zone = 1;
-                float cz = z - bayz; /* iki ada: solda ve sagda birer tane */
-                for (int side = 0; side < 2; side++) {
-                    float ix = side ? WX - 1 - 10 : 10, ddx = x - ix;
-                    if (sqrtf(ddx * ddx + cz * cz) < 7.9f + nz * 5) { water = 0; zone = 2; }
+            float nt = clampf(1.0f - (z - RIM_W) / 36.0f, 0, 1); nt = nt * nt * (3 - 2 * nt); /* kuzey koselerde deniz uzaklasir */
+            float a = e - LAY_SIDE + nt * 36.0f, b = (WZ - 1 - z) - LAY_SOUTH;
+            float k = 14.0f, hh = fmaxf(k - fabsf(a - b), 0) / k; /* yumusak min: koseler yuvarlanir */
+            float ed = fminf(a, b) - hh * hh * k * 0.25f;
+            float fld = ed / 13.0f + (fbm2(wx * 0.028f + 31, wz * 0.028f + 77) - 0.5f) * 4.4f + (vn2(x * 0.085f + 5, z * 0.085f + 9) - 0.5f) * 0.8f;
+            water = fld < 0 || e < 5 || WZ - 1 - z < 5; /* harita kenarinda her zaman bir miktar deniz */
+            if (!water) {
+                float cx = x - WX * 0.5f, cz = z - WZ * 0.5f;
+                float nc = clampf((32.0f - sqrtf(cx * cx + cz * cz)) / 32.0f, 0, 1); /* dogma noktasi cevresi kuru kalir */
+                float lk = fbm2(wx * 0.024f + 200, wz * 0.024f + 400) - nt * 0.25f - nc * 0.4f;
+                if (lakes && lk > 0.645f) water = 1; /* duzensiz goller */
+                if (rivers && nc < 0.4f && nt < 0.3f) { /* yer yer kopan, kivrilan akarsular */
+                    float rv = fabsf(fbm2(wx * 0.017f + 500, wz * 0.017f + 500) - 0.5f);
+                    float gt = fbm2(x * 0.02f + 700, z * 0.02f + 700);
+                    if (gt > 0.5f && rv < 0.008f + (gt - 0.5f) * 0.12f) water = 1;
                 }
             }
-            lay_water[i] = water; lay_zone[i] = zone;
+            lay_water[i] = water;
         }
-    /* sulara serpilmis kucuk adalar: derin suda, kiyidan uzak; buyukleri cimli, kucukleri kum */
-    dist_field(lay_dl, 0);
-    short ix[MAXISL], iz[MAXISL], ir[MAXISL];
-    int ni = 0;
-    for (int t = 0; t < 6000 && ni < MAXISL; t++) {
-        int x = 4 + rnd() % (WX - 8), z = RIM_W + 4 + rnd() % (WZ - RIM_W - 8), r = 3 + rnd() % 4, ok = 1;
-        if (!lay_water[x + WX * z] || lay_dl[x + WX * z] < r + 6) continue;
-        for (int k = 0; k < ni; k++) { int dx = x - ix[k], dz = z - iz[k], q = r + ir[k] + 7; if (dx * dx + dz * dz < q * q) ok = 0; }
-        if (ok) { ix[ni] = x; iz[ni] = z; ir[ni] = r; ni++; }
-    }
-    for (int k = 0; k < ni; k++)
-        for (int z = iz[k] - ir[k] - 3; z <= iz[k] + ir[k] + 3; z++)
-            for (int x = ix[k] - ir[k] - 3; x <= ix[k] + ir[k] + 3; x++) {
-                if (x < 0 || z < 0 || x >= WX || z >= WZ) continue;
-                float dx = x - ix[k], dz = z - iz[k], nz = fbm2(x * 0.1f + 17, z * 0.1f + 9) - 0.5f;
-                if (sqrtf(dx * dx + dz * dz) < ir[k] + nz * 3) { lay_water[x + WX * z] = 0; lay_zone[x + WX * z] = ir[k] >= 5 ? 3 : 2; }
+    /* 3x3 cogunluk suzgeci: tek hucrelik cikinti / girintiler silinir, kiyi yumusar */
+    for (int pass = 0; pass < 2; pass++) {
+        memcpy(tmp, lay_water, sizeof(tmp));
+        for (int z = RIM_W; z < WZ; z++)
+            for (int x = 0; x < WX; x++) {
+                int n = 0;
+                for (int dz = -1; dz <= 1; dz++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int xx = x + dx, zz = z + dz;
+                        n += (xx < 0 || xx >= WX || zz >= WZ) ? 1 : tmp[xx + WX * zz];
+                    }
+                lay_water[x + WX * z] = n >= 5;
             }
+    }
+    /* ana kara: kuzey dag seridinden (her zaman kara) tasan parca; digerleri (kopuk adalar) suya doner.
+     * Dunyanin ortasindaki kara bu parcaya bagli olmali, degilse maske kullanilamaz */
+    memset(lay_mark, 0, sizeof(lay_mark));
+    int center = -1;
+    for (int r = 0; r < 100 && center < 0; r++)
+        for (int dz = -r; dz <= r && center < 0; dz++)
+            for (int dx = -r; dx <= r; dx++) {
+                if (abs(dx) != r && abs(dz) != r) continue;
+                int x = WX / 2 + dx, z = WZ / 2 + dz;
+                if (x < 0 || x >= WX || z < 0 || z >= WZ) continue;
+                if (!lay_water[x + WX * z]) { center = x + WX * z; break; }
+            }
+    lay_fill(0);
+    if (center < 0 || !lay_mark[center]) return 1000;
+    int total = 0, lost = 0;
+    for (int i = 0; i < WX * WZ; i++)
+        if (!lay_water[i]) { total++; if (!lay_mark[i]) { lay_water[i] = 1; lost++; } }
+    /* denize baglanmayan kucuk su cukurlari ve kopuk dere parcalari doldurulur (gol en az 80 hucre) */
+    for (int i = 0; i < WX * WZ; i++) {
+        if (!lay_water[i] || lay_mark[i]) continue;
+        int n = lay_fill(i);
+        if (!lay_touch && n < 80) for (int q = 0; q < n; q++) lay_water[lay_q[q]] = 0;
+    }
+    /* guneydogu kosede duzensiz col */
+    for (int z = RIM_W; z < WZ; z++)
+        for (int x = 0; x < WX; x++) {
+            int i = x + WX * z;
+            if (lay_water[i]) continue;
+            float wx, wz;
+            lay_warp(x, z, &wx, &wz);
+            float dx = (wx - 0.69f * WX) / (0.26f * WX), dz = (wz - 0.70f * WZ) / (0.26f * WZ);
+            float dd = 1.0f - sqrtf(dx * dx + dz * dz) + (fbm2(wx * 0.03f + 900, wz * 0.03f + 900) - 0.5f) * 1.2f;
+            if (dd > 0.50f) lay_zone[i] = 1;
+        }
+    return total ? lost * 1000 / total : 0;
+}
+static void make_layout(void) {
+    /* ana kara cok kopuk cikarsa (ya da orta kuzey seride baglanmazsa) once akarsular, sonra goller kaldirilarak yeniden denenir */
+    if (lay_build(1, 1) > 40 && lay_build(0, 1) > 40) lay_build(0, 0);
     dist_field(lay_dw, 1); /* karada: suya uzaklik */
     dist_field(lay_dl, 0); /* suda: karaya uzaklik */
 }
-/* (x,z) sutununun yuksekligi ve yuzeyinin kum olup olmadigi */
-static void col_info(int x, int z, int *oh, int *osand) {
-    int i = x + WX * z, h, sand = 0;
+/* (x,z) sutununun yuksekligi ve yuzey malzemesi: 0 cim / toprak, 1 kum, 2 cakil */
+static void col_info(int x, int z, int *oh, int *osurf) {
+    int i = x + WX * z, h, surf = 0;
     float n = fbm2(x * 0.02f, z * 0.02f), m = fbm2(x * 0.008f + 200, z * 0.008f + 200);
     float hn = 27 + (n - 0.5f) * 30 + fmaxf(0, m - 0.55f) * 90;
     if (hn < SEA + 3) hn = SEA + 3;
     if (lay_water[i]) {
-        int dl = lay_dl[i] > 6 ? 6 : lay_dl[i];
-        h = SEA - 1 - dl + (int)((fbm2(x * 0.08f + 11, z * 0.08f + 5) - 0.5f) * 3);
+        /* sig raf: kiyida tek blok derinlik, acildikca karekok egrisiyle derinlesir (acik denizde ~8 blok) */
+        float dl = DFLT(lay_dl[i]);
+        float depth = 1.0f;
+        if (dl >= 1.5f) depth = 1.0f + 1.3f * sqrtf(dl - 1.0f) + (fbm2(x * 0.06f + 11, z * 0.06f + 5) - 0.5f) * 2.0f;
+        if (depth < 1.0f) depth = 1.0f;
+        if (depth > 9.0f) depth = 9.0f;
+        h = SEA - (int)(depth + 0.5f);
+        surf = (dl > 1.5f && vn2(x * 0.13f + 777, z * 0.13f + 777) > 0.76f) ? 2 : 1; /* kum tabanda cakil yamalari */
     } else {
-        int dw = lay_dw[i];
-        float k = clampf(dw / 9.0f, 0, 1); k = k * k * (3 - 2 * k);
-        float base = SEA + 1, bn = fbm2(x * 0.09f + 400, z * 0.09f + 400);
-        if (lay_zone[i] == 2) { h = SEA + 1 + (dw > 5 ? 5 : dw) / 2; sand = 1; }
-        else if (lay_zone[i] == 3) { h = SEA + 1 + (dw > 6 ? 6 : dw) / 2; sand = dw <= 1 + bn * 3.0f; } /* cimli ada */
-        else {
-            if (lay_zone[i] == 1) hn = SEA + 2 + (hn - SEA - 2) * 0.35f;
-            h = (int)(base + (hn - base) * k + 0.5f);
-            sand = lay_zone[i] == 1 || dw <= LAY_BEACH + bn * LAY_BEACH_VAR;
-        }
+        float dw = DFLT(lay_dw[i]);
+        float k = clampf((dw - 1.0f) / 16.0f, 0, 1); k = k * k * (3 - 2 * k); /* kiyidan ice dogru yumusak yukselis */
+        float base = SEA + 1;
+        if (lay_zone[i] == 1) hn = SEA + 2 + (hn - SEA - 2) * 0.35f;
+        h = (int)(base + (hn - base) * k + 0.5f);
+        /* kumsal genisligi kiyi boyunca degisir: bazen genis kumsal, bazen dogrudan cimli kiyi */
+        float bw = (fbm2(x * 0.04f + 400, z * 0.04f + 400) - 0.43f) * 36.0f + (vn2(x * 0.2f + 40, z * 0.2f + 60) - 0.5f) * 2.5f;
+        if (lay_zone[i] == 1 || dw <= bw) surf = 1;
+        if (dw <= 2.3f && vn2(x * 0.15f + 31, z * 0.15f + 53) > 0.78f) surf = 2; /* su kenarinda cakil seritleri */
+        if (surf && dw < 2.4f) h = SEA; /* kumsalin su kenari seridi deniz seviyesinde: suya yumusak giris, dik basamak yok */
     }
     if (h < 3) h = 3;
     if (h > 56) h = 56;
-    *oh = h; *osand = sand;
+    *oh = h; *osurf = surf;
 }
 static void gen_world(u32 sd) {
     seed = sd; rngs = sd ^ 0x9E3779B9u;
@@ -2800,8 +2873,8 @@ static void gen_world(u32 sd) {
     make_layout();
     for (int z = 0; z < WZ; z++)
         for (int x = 0; x < WX; x++) {
-            int h, desert;
-            col_info(x, z, &h, &desert);
+            int h, surf;
+            col_info(x, z, &h, &surf);
             hmap[x + WX * z] = h;
             for (int y = 0; y <= h; y++) {
                 u8 b;
@@ -2821,12 +2894,12 @@ static void gen_world(u32 sd) {
                         else if (r < 28 && y < 13) b = DIAMOND;
                         else if (r < 40) b = GRAVEL;
                     }
-                } else if (y < h) b = (h <= SEA + 1 || desert) ? SAND : DIRT;
+                } else if (y < h) b = surf == 1 ? SAND : (surf == 2 ? GRAVEL : DIRT);
                 else {
-                    if (h <= SEA + 1 || desert) b = SAND;
+                    if (surf == 1) b = SAND;
+                    else if (surf == 2) b = GRAVEL;
                     else if (h > 44) b = SNOW;
                     else b = GRASS;
-                    if (h < SEA - 3 && (rnd() & 3) == 0) b = GRAVEL;
                 }
                 world[IDX(x, y, z)] = b;
             }
@@ -3613,7 +3686,7 @@ static void grade_plaza(void) {
             hmap[x + WX * z] = hn;
         }
 }
-/* ---- bagimsiz tepeler: dunyanin her yerine degil, sayili yerlere (adalar dahil) ---- */
+/* ---- bagimsiz tepeler: dunyanin her yerine degil, sayili yerlere (kiyi yarimadalari dahil) ---- */
 #define MAXPEAK 6
 static short pk_x[MAXPEAK], pk_z[MAXPEAK], pk_r[MAXPEAK], pk_t[MAXPEAK];
 static int npk;
