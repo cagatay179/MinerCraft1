@@ -55,13 +55,19 @@
  *   (SELECT + KARE ile esyayi at): 1. cekirdek -> ekran sallanir, portal bozulur (parazit yapar, hala girilebilir).
  *   2. cekirdek -> portal patlar, ekran sallanir, dunya KENARLARDAN baslayarak merkeze dogru yok olur (sonunda ortada kacacak yer kalmaz),
  *   asagi dusersin ve VOID boyutuna gecersin: bos uzayda yuzen, parca parca adalar (karanlik dunya geri gelmez).
- *   VOID kapkaranlik: yildiz yok, sis cok yakin; yalnizca parlayan seyler (Seytan'in gozleri, elinin parlak
- *   noktalari, kristaller) gorunur. Elde parlaktas tutarsan biraz daha uzagi gorursun. Inince agir bir carpma olur.
+ *   VOID karanlik bir atmosfere sahiptir (koyu mor gok, los isik) ama SIS YOKTUR: adalar uzaktan secilir.
+ *   Inince agir bir carpma olur.
  *   VOID'de kisa bir sure sonra KARA SEYTAN (yalnizca dev bir kafa ve iki el) yukselir. Elleri sana YAVASCA uzanir:
  *   hedef halkasi seni GECIKMELI takip eder, kosarak kacabilirsin; yere inen el adayi parcalar ve 3 sn yerde yatar.
  *   Yerde yatan ele R ile vur (avucundaki parlayan nokta zayif nokta; TNT de ise yarar): ekranin ustunde CAN BARI vardir.
  *   Eller havadayken de vurulabilir ama yarim hasar verir. Can bitince Seytan yenilir ve yeryuzune donersin.
- *   VOID'de olursen ya da kenardan dusersen: dusunce orta adaya donersin, olursen yeryuzunde dogarsin.
+ *   KAFA SALDIRISI (uyari yazisi yok): kafa sarj olur (enerji toplar, gozler yanip soner), sonra ANI ve cok hizli sana
+ *   dogru firlar. Yaklasirken R basili tutup nisan alirsan kafa geri sarsilir ve 4 sn sersemler: vurma firsati.
+ *   Savusturamazsan seni AGZINDA TUTAR: hareket edemezsin, yavas yavas sindirilir ve canin gider (sindirim zamanla hizlanir).
+ *   Agizdayken R ile yeterince (6 vurus) vurursan seni tukurur ve kafa sersemler; yetmezse sindirilirsin.
+ *   (Yaratici modda olunmez, ~9 sn sonra birakir.)
+ *   VOID'de asagi dusersen ANINDA olursun; olunce yeryuzunde dogarsin. Karanlik dunya yikilirken dibe
+ *   dustugunde 2 saniye sonra VOID'e isinlanirsin.
  *
  * ZIGHER BOYUTU
  *   Obsidyenden en az 2 genis x 3 yuksek (cerceve 4x5) bir portal cercevesi yap, icini cakmakla
@@ -2500,9 +2506,9 @@ static unsigned short tmp_opi[MAXQ_OP * 6], tmp_tri[MAXQ_TR * 6];
 typedef struct { VC *v; unsigned short *ix; int nv, ni, maxv, maxi; } MB;
 
 /* karanlik dunyada her sey mor-siyah bir tona boyanir */
-#define DIM_R (cur_dim == 2 ? 0.66f : (cur_dim == 3 ? 0.13f : 0.34f))
-#define DIM_G (cur_dim == 2 ? 0.24f : (cur_dim == 3 ? 0.09f : 0.25f))
-#define DIM_B (cur_dim == 2 ? 0.20f : (cur_dim == 3 ? 0.19f : 0.50f))
+#define DIM_R (cur_dim == 2 ? 0.66f : (cur_dim == 3 ? 0.68f : 0.34f))
+#define DIM_G (cur_dim == 2 ? 0.24f : (cur_dim == 3 ? 0.60f : 0.25f))
+#define DIM_B (cur_dim == 2 ? 0.20f : (cur_dim == 3 ? 0.84f : 0.50f))
 static unsigned short lum565(float s) {
     int l = (int)(s * 255.0f);
     if (l > 255) l = 255;
@@ -3117,6 +3123,7 @@ typedef struct {
     int told;              /* "kacacak yer kalmadi" uyarisi verildi mi */
     float t, cd, glitch, flash, shake, ringR, rumbleT;
     float rmax;            /* yikilis yaricapi: en uzak kenardan baslar, merkeze kuculur */
+    float fallT;           /* yikilista dibe dustukten sonra gecen sure (0 = henuz dusmedi) */
 } Fin;
 #define DEVIL_HP 240.0f
 typedef struct {
@@ -3124,7 +3131,26 @@ typedef struct {
     float t, rise, x, y, z, yaw, roar, cool, at, ax, az, gy, tcool;
     float hp, hurt, deadT, hitSnd;
     float h[2][3];         /* iki elin dunya konumu */
+    /* kafa saldirisi: x,y,z kafanin ESKI YERI, hx,hy,hz kafanin o anki konumu */
+    int hs, hroar;         /* HS_* durumu; hroar: sersemledikten sonra donunce bagiracak */
+    float hx, hy, hz, hyaw, ht, hcool, boost;
+    float tx, ty, tz;      /* isirmak icin kafa merkezinin hedefi */
+    float sx, sy, sz;      /* vuruldugu andaki konum (sarsinti animasyonu) */
+    int gp;                /* agizdayken yapilan vurus sayisi */
+    float gtm, gd, wave, fsp, hvx, hvy, hvz; /* gtm: agizda gecen sure, gd: sindirim sayaci, wave: sok dalgasi, fsp: ucus hizi, hv*: kafa hizi */
 } Devil;
+enum { HS_IDLE, HS_CHARGE, HS_FLY, HS_STUN, HS_BACK, HS_ROAR, HS_GRAB };
+#define HEAD_CHARGE_T 1.7f   /* sarj suresi */
+#define HEAD_STUN_T 4.0f     /* sersemleme: vurma firsati */
+#define HEAD_ROAR_T 1.8f
+#define HEAD_BOOST_T 6.0f    /* kukremeden sonraki kisa hizlanma */
+#define HEAD_BOOST_K 1.18f
+#define HEAD_REACH 16.0f     /* kafa cok buyuk: normalden uzaktan vurulur */
+#define HEAD_FRONT 10.0f     /* kafanin on yuzu (vurus kutusu) */
+#define HEAD_DROP 7.0f       /* agiz boslugu, kafa merkezinin (goz hizasi) bu kadar altinda */
+#define MOUTH_Z 5.0f         /* yakalaninca oyuncunun gozu agzin icinde, kafa merkezinin bu kadar onunde */
+#define GRAB_NEED 6          /* agizdan kurtulmak icin gereken vurus sayisi */
+#define GRAB_DIGEST_T 16.0f  /* gorsel sindirim olcegi (sn) */
 static Fin fin;
 static Devil dev;
 static int void_done;      /* dunya bir kez yikildi: karanlik dunya artik yok */
@@ -3134,7 +3160,8 @@ static void devil_start(int resumed);
 static void devil_hit(int h, float dmg);
 static int devil_ray(float reach, float *dist, int *which);
 
-static void say(const char *s) { strncpy(msg, s, 63); msg[63] = 0; msgT = 2.5f; }
+static void say(const char *s) { (void)s; } /* sari ekran yazilari kaldirildi */
+static void sayw(const char *s) { strncpy(msg, s, 63); msg[63] = 0; msgT = 2.5f; } /* yalnizca dunyalara girerken yazilir */
 
 /* ---- envanter ---- */
 static int maxs(u8 id) { return ((id >= TOOL0 && id <= TOOL_LAST) || id == FSTEEL || id == SHEARS || is_bed(id) || id == HOE || id == BUCKET || id == WBUCKET) ? 1 : 64; }
@@ -3724,6 +3751,10 @@ static void explode(int cx, int cy, int cz, int r, int depth) {
             float ex = dev.h[h][0] - cx, ey = dev.h[h][1] - cy, ez = dev.h[h][2] - cz;
             if (ex * ex + ey * ey + ez * ez < 14.0f * 14.0f) devil_hit(h, 14.0f);
         }
+    if (cur_dim == 3 && dev.on && !dev.dead && (dev.hs == HS_FLY || dev.hs == HS_STUN)) {
+        float ex = dev.hx - cx, ey = dev.hy - cy, ez = dev.hz - cz;
+        if (ex * ex + ey * ey + ez * ez < 20.0f * 20.0f) devil_hit(2, 14.0f);
+    }
 }
 
 /* ---------------- yapilar: sandik ganimetleri, magara kapisi, kirik portal ---------------- */
@@ -4235,13 +4266,13 @@ static void travel_zigher(void) {
         change_dim(2);
         pl.x = ZIG_X + 1.0f; pl.y = (float)ZIG_Y; pl.z = ZIG_Z + 2.5f;
         yaw = PI;
-        say("ZIGHER BOYUTU...");
+        sayw("ZIGHER BOYUTU...");
     } else {
         change_dim(0);
         if (zov_on && inb(zov_x, zov_y, zov_z)) { pl.x = zov_x + .5f; pl.y = (float)zov_y; pl.z = zov_z + .5f; }
         else { pl.x = wspawnx; pl.y = wspawny; pl.z = wspawnz; }
         while (pl.y < WY && box_hit(pl.x, pl.y, pl.z, 0.3f, 1.8f)) pl.y = floorf(pl.y) + 1.0f;
-        say("YERYUZUNE DONDUN");
+        sayw("YERYUZUNE DONDUN");
     }
     pl.vx = pl.vy = pl.vz = 0; pitch = 0;
     zp_latch = 1; zp_t = 0; portal_latch = 1; fade_in = 1.0f;
@@ -4258,12 +4289,12 @@ static void update_zportal(float dt) {
     }
 }
 static void travel(void) {
-    if (!cur_dim && void_done) { say("KARANLIK DUNYA YOK OLDU..."); portal_latch = 1; portal_t = 0; return; }
+    if (!cur_dim && void_done) { sayw("KARANLIK DUNYA YOK OLDU..."); portal_latch = 1; portal_t = 0; return; }
     change_dim(!cur_dim);
     pl.x = cave.x + 0.5f; pl.y = (float)cave.y; pl.z = cave.z + 2.5f;
     pl.vx = pl.vy = pl.vz = 0; yaw = PI; pitch = 0;
     portal_latch = 1; portal_t = 0; fade_in = 1.0f;
-    say(cur_dim ? "KARANLIK DUNYA..." : "YERYUZUNE DONDUN");
+    sayw(cur_dim ? "KARANLIK DUNYA..." : "YERYUZUNE DONDUN");
 }
 #define GATE_T 4.5f
 static void gate_start(void) {
@@ -4319,6 +4350,7 @@ static void respawn(void) {
     while (y < WY && box_hit(x, y, z, 0.3f, 1.8f)) y = floorf(y) + 1.0f; /* blok icinde dogma */
     pl.x = x; pl.y = y; pl.z = z; pl.vx = pl.vy = pl.vz = 0;
     hp = 20; airt = 10; state = ST_PLAY; flying = 0;
+    if (dev.hs == HS_GRAB) { dev.hs = HS_IDLE; dev.hcool = 8.0f; dev.gp = 0; dev.gtm = 0; }
     food = 20; sat = 5; exh = 0; starveT = 0; eatT = 0;
 }
 static void set_mode(int m) { mode = m; flying = 0; if (m == 0) { hp = 20; food = 20; sat = 5; exh = 0; } }
@@ -4487,6 +4519,7 @@ static int load_world(void) {
     reset_entities();
     for (int z = 0; z < WZ; z++) for (int x = 0; x < WX; x++) update_top(x, z);
     sim_rescan();
+    if (cur_dim == 3 && pl.y < 0.5f) { pl.x = VOID_X + 0.5f; pl.y = VOID_Y + 1.0f; pl.z = VOID_Z + 0.5f; pl.vx = pl.vy = pl.vz = 0; } /* eski kayit: dipte kaydedilmis */
     if (cur_dim == 3) { void_t = 30.0f; devil_start(1); } /* VOID'de kaydedildiyse Kara Seytan zaten gelmistir */
     if (cave.on && cave.state == 1) { /* acilirken kaydedildiyse acik say */
         u8 *keep = world;
@@ -4951,12 +4984,15 @@ static void update_player(float dt, const SceCtrlData *pad, u32 pr) {
     unstick(&pl, 0.3f, 1.8f);
     pl.x = clampf(pl.x, 0.31f, WX - 0.31f); pl.z = clampf(pl.z, 0.31f, WZ - 0.31f);
     if (pl.y > 120) pl.y = 120;
-    if (pl.ground && !was && mode == 1 && !flying && !inw && pl.impact < -13) hurt((-pl.impact - 13) * 0.7f);
-    if (pl.y < -20) {
-        if (cur_dim == 1 && fin.stage == 2) { /* dunya coktu: finale_update VOID'e gecirir */ }
-        else if (cur_dim == 3) { pl.x = VOID_X + 0.5f; pl.y = VOID_Y + 1.0f; pl.z = VOID_Z + 0.5f; pl.vx = pl.vy = pl.vz = 0; hurt(4); }
-        else { pl.x = spawnx; pl.y = spawny; pl.z = spawnz; hurt(4); }
+    /* dunyanin disi (y < 0) kati sayilir: oyuncu en altta gorunmez bir zemine (y = 0) iner */
+    int bottom = pl.y < 0.5f && (cur_dim == 3 || (cur_dim == 1 && fin.stage == 2));
+    if (pl.ground && !was && mode == 1 && !flying && !inw && !bottom && pl.impact < -13) hurt((-pl.impact - 13) * 0.7f);
+    if (bottom && cur_dim == 3) { /* VOID'de dibe dusen aninda olur (yaratici modda da) */
+        hp = 0; state = ST_DEAD; flying = 0; pl.vx = pl.vy = pl.vz = 0;
+        snd(SN_HURT, 1.0f, 0.6f);
+        return;
     }
+    if (pl.y < -20 && !(cur_dim == 1 && fin.stage == 2)) { pl.x = spawnx; pl.y = spawny; pl.z = spawnz; hurt(4); }
     if (inw && !wasInWater && pl.vy < -2.0f) snd(SN_SPLASH, 0.7f, 1.0f);
     wasInWater = inw;
     /* hayatta kalma */
@@ -5614,7 +5650,7 @@ static void finale_core(void) {
         snd(SN_RUMBLE, 1.0f, 0.8f); snd(SN_ROAR, 0.7f, 1.6f); snd(SN_FUSE, 1.0f, 0.4f);
         say("PORTAL BOZULUYOR...");
     } else if (fin.stage == 1) { /* 2. cekirdek: portal patlar, dunya yikilir */
-        fin.stage = 2; fin.t = 0; fin.cd = 99.0f; fin.flash = 1.0f; fin.shake = 1.0f; fin.rumbleT = 0; fin.glitch = 0; fin.told = 0;
+        fin.stage = 2; fin.t = 0; fin.fallT = 0; fin.cd = 99.0f; fin.flash = 1.0f; fin.shake = 1.0f; fin.rumbleT = 0; fin.glitch = 0; fin.told = 0;
         fin.rmax = collapse_rmax(); fin.ringR = fin.rmax;
         flying = 0;
         fin_remove_portal();
@@ -5647,10 +5683,9 @@ static void void_land(void) { /* VOID'e ilk inis: agir carpma */
     fin.shake = 1.0f;
     for (int i = 0; i < 14; i++) spawn_particles((int)floorf(pl.x) + (int)(rnd() % 5) - 2, (int)floorf(pl.y) - 1, (int)floorf(pl.z) + (int)(rnd() % 5) - 2, DARKROCK);
     if (mode == 1 && hp > 1.0f) hurt(fminf(6.0f, hp - 1.0f)); /* olumcul degil ama hissedilir */
-    say("SERT INIS...");
 }
 static void enter_void(void) {
-    void_done = 1; fin.stage = 0; fin.t = 0; fin.softland = 1; fin.cd = 0;
+    void_done = 1; fin.stage = 0; fin.t = 0; fin.fallT = 0; fin.softland = 1; fin.cd = 0;
     fall_land_all();
     gen_void();
     cur_dim = 3; world = worlds[1];
@@ -5664,7 +5699,7 @@ static void enter_void(void) {
     flying = 0; zp_latch = 1; zp_t = 0; portal_latch = 1; portal_t = 0;
     fade_in = 1.0f; fin.shake = 0.5f;
     snd(SN_PORTAL, 1.0f, 0.5f);
-    say("VOID...");
+    sayw("VOID...");
 }
 
 /* ---- KARA SEYTAN: yalnizca dev bir kafa ve iki el ---- */
@@ -5691,6 +5726,7 @@ static void devil_start(int resumed) {
     dev.cool = resumed ? 3.0f : 5.0f;
     dev.x = pl.x; dev.z = pl.z + (resumed ? 70.0f : 105.0f); dev.y = VOID_Y + 28.0f - (resumed ? 0.0f : 90.0f);
     dev.yaw = 0;
+    dev.hx = dev.x; dev.hy = dev.y; dev.hz = dev.z; dev.hyaw = dev.yaw; dev.hcool = resumed ? 9.0f : 11.0f;
     for (int i = 0; i < 2; i++) devil_rest(i, &dev.h[i][0], &dev.h[i][1], &dev.h[i][2]);
     if (!resumed) { snd(SN_ROAR, 1.0f, 0.4f); snd(SN_RUMBLE, 1.0f, 0.5f); say("KARA SEYTAN GELIYOR..."); }
 }
@@ -5715,19 +5751,44 @@ static void devil_impact(void) { /* el yere iner: hasar, sarsinti ve ada kirilir
             }
 }
 static void devil_die(void) {
-    dev.dead = 1; dev.deadT = 0; dev.atk = 0; dev.roar = 1.0f;
+    dev.dead = 1; dev.deadT = 0; dev.atk = 0; dev.roar = 1.0f; dev.boost = 0;
+    dev.hs = HS_STUN; dev.wave = 0; dev.hvx = dev.hvy = dev.hvz = 0; /* agzinda tuttuysa birakir */
     snd(SN_ROAR, 1.0f, 0.35f); snd(SN_BOOM, 1.0f, 0.5f); snd(SN_RUMBLE, 1.0f, 0.4f);
     fin.shake = 1.0f;
     say("KARA SEYTAN YENILDI!");
 }
+static void devil_spit(void) { /* agizdaki oyuncu kurtulur: kafa geri sarsilir ve sersemler */
+    float fx = -sinf(dev.hyaw), fz = -cosf(dev.hyaw);
+    pl.vx = fx * 8.0f; pl.vz = fz * 8.0f; pl.vy = 7.0f; pl.ground = 0;
+    dev.hs = HS_STUN; dev.ht = 0; dev.hroar = 1; dev.sx = dev.hx; dev.sy = dev.hy; dev.sz = dev.hz;
+    dev.tx = pl.x - fx * (HEAD_FRONT + 5.0f); dev.ty = pl.y + eyeH + HEAD_DROP - 1.5f; dev.tz = pl.z - fz * (HEAD_FRONT + 5.0f);
+    dev.wave = 1.0f; fin.shake = 1.0f; snd(SN_BOOM, 1.0f, 1.2f); snd(SN_ROAR, 0.9f, 1.4f);
+}
 static void devil_hit(int h, float dmg) {
     if (!dev.on || dev.dead || dev.rise < 1.0f) return;
-    int weak = dev.atk == 3 && dev.hand == h && dev.at <= 3.2f;  /* yere inip yatan el en savunmasiz */
-    if (!weak) dmg *= 0.5f;
+    float px, py, pz;
+    if (h == 2) { /* kafa */
+        if (dev.hs == HS_FLY) { /* zamaninda vurus: kafa geri sarsilir */
+            dev.hs = HS_STUN; dev.ht = 0; dev.hroar = 1; dev.sx = dev.hx; dev.sy = dev.hy; dev.sz = dev.hz;
+            float fx = -sinf(dev.hyaw), fz = -cosf(dev.hyaw);
+            dev.tx = pl.x - fx * (HEAD_FRONT + 5.0f); dev.ty = pl.y + eyeH + HEAD_DROP - 1.5f; dev.tz = pl.z - fz * (HEAD_FRONT + 5.0f);
+            dev.wave = 1.0f; fin.shake = 1.0f; snd(SN_BOOM, 1.0f, 1.2f); snd(SN_ROAR, 0.8f, 1.5f);
+        } else if (dev.hs == HS_GRAB) { /* agizdayken her vurus seni biraz ozgur birakir */
+            dev.gp++; dmg *= 0.6f; fin.shake = 0.9f;
+            if (dev.gp >= GRAB_NEED) devil_spit();
+        } else if (dev.hs == HS_STUN) dmg *= 0.75f;
+        else return;
+        float fx = -sinf(dev.hyaw), fz = -cosf(dev.hyaw);
+        px = dev.hx + fx * HEAD_FRONT; py = dev.hy - 4.0f; pz = dev.hz + fz * HEAD_FRONT;
+    } else {
+        int weak = dev.atk == 3 && dev.hand == h && dev.at <= 3.2f;  /* yere inip yatan el en savunmasiz */
+        if (!weak) dmg *= 0.5f;
+        px = dev.h[h][0]; py = dev.h[h][1] + 2.0f; pz = dev.h[h][2];
+    }
     dev.hp -= dmg; dev.hurt = 0.2f; dev.hhand = h;
     snd(SN_HIT, 1.0f, 0.5f); snd(SN_HIT, 0.8f, 0.9f);
     for (int i = 0; i < 4; i++)
-        spawn_particles((int)floorf(dev.h[h][0]) + (int)(rnd() % 7) - 3, (int)floorf(dev.h[h][1]) + 2, (int)floorf(dev.h[h][2]) + (int)(rnd() % 7) - 3, DARKROCK);
+        spawn_particles((int)floorf(px) + (int)(rnd() % 7) - 3, (int)floorf(py), (int)floorf(pz) + (int)(rnd() % 7) - 3, DARKROCK);
     if (dev.hp <= 0) { dev.hp = 0; devil_die(); return; }
     if (!dev.phase2 && dev.hp <= DEVIL_HP * 0.5f) { /* ikinci evre: biraz hizlanir */
         dev.phase2 = 1; dev.roar = 1.0f; fin.shake = 1.0f;
@@ -5735,29 +5796,36 @@ static void devil_hit(int h, float dmg) {
         say("KARA SEYTAN OFKELENDI!");
     }
 }
-/* nisan isini ellerin kutusuna (el yonune gore donmus) atar; en yakin eli verir */
+/* isin - yon yaw'ina gore donmus kutu; carparsa *t = giris mesafesi (en cok tmax) */
+static int devil_box_ray(float cx, float cy, float cz, float w, const float *lo, const float *hi, float tmax, float *t) {
+    float dx, dy, dz; look_dir(&dx, &dy, &dz);
+    float rx = cosf(w), rz = -sinf(w), fx = -sinf(w), fz = -cosf(w);
+    float ox = pl.x - cx, oy = pl.y + eyeH - cy, oz = pl.z - cz;
+    float o[3] = { ox * rx + oz * rz, oy, ox * fx + oz * fz };
+    float d[3] = { dx * rx + dz * rz, dy, dx * fx + dz * fz };
+    float t0 = 0, t1 = tmax;
+    for (int i = 0; i < 3; i++) {
+        if (fabsf(d[i]) < 1e-6f) { if (o[i] < lo[i] || o[i] > hi[i]) return 0; continue; }
+        float a = (lo[i] - o[i]) / d[i], b = (hi[i] - o[i]) / d[i];
+        if (a > b) { float s_ = a; a = b; b = s_; }
+        if (a > t0) t0 = a;
+        if (b < t1) t1 = b;
+        if (t0 > t1) return 0;
+    }
+    *t = t0;
+    return 1;
+}
+/* nisan isini ellerin ve (saldirirken/sersemken) kafanin kutusuna atar; en yakinini verir: 0,1 = el, 2 = kafa */
 static int devil_ray(float reach, float *dist, int *which) {
     if (cur_dim != 3 || !dev.on || dev.dead || dev.rise < 1.0f) return 0;
-    float dx, dy, dz; look_dir(&dx, &dy, &dz);
-    float ex = pl.x, ey = pl.y + eyeH, ez = pl.z;
-    float w = dev.yaw, rx = cosf(w), rz = -sinf(w), fx = -sinf(w), fz = -cosf(w);
+    if (dev.hs == HS_GRAB) { *which = 2; *dist = 0.5f; return 1; } /* agizdayken her R vurusu sayilir */
     static const float lo[3] = {-7.5f, -3.0f, -18.0f}, hi[3] = {7.5f, 2.7f, 22.5f};
-    int best = 0; float bt = reach;
-    for (int h = 0; h < 2; h++) {
-        float ox = ex - dev.h[h][0], oy = ey - dev.h[h][1], oz = ez - dev.h[h][2];
-        float o[3] = { ox * rx + oz * rz, oy, ox * fx + oz * fz };
-        float d[3] = { dx * rx + dz * rz, dy, dx * fx + dz * fz };
-        float t0 = 0, t1 = bt; int ok = 1;
-        for (int i = 0; i < 3 && ok; i++) {
-            if (fabsf(d[i]) < 1e-6f) { if (o[i] < lo[i] || o[i] > hi[i]) ok = 0; continue; }
-            float a = (lo[i] - o[i]) / d[i], b = (hi[i] - o[i]) / d[i];
-            if (a > b) { float t = a; a = b; b = t; }
-            if (a > t0) t0 = a;
-            if (b < t1) t1 = b;
-            if (t0 > t1) ok = 0;
-        }
-        if (ok) { bt = t0; best = 1; *which = h; }
-    }
+    static const float hlo[3] = {-14.0f, -17.0f, -11.0f}, hhi[3] = {14.0f, 19.0f, HEAD_FRONT + 0.5f};
+    int best = 0; float bt = reach, t;
+    for (int h = 0; h < 2; h++)
+        if (devil_box_ray(dev.h[h][0], dev.h[h][1], dev.h[h][2], dev.yaw, lo, hi, bt, &t)) { bt = t; best = 1; *which = h; }
+    if ((dev.hs == HS_FLY || dev.hs == HS_STUN) &&
+        devil_box_ray(dev.hx, dev.hy, dev.hz, dev.hyaw, hlo, hhi, best ? bt : HEAD_REACH, &t)) { bt = t; best = 1; *which = 2; }
     if (best) *dist = bt;
     return best;
 }
@@ -5767,13 +5835,111 @@ static void devil_dying(float dt) { /* yenilen Seytan karanliga gomulur, sonra y
     fin.shake = fmaxf(fin.shake, 0.45f);
     dev.roar = fmaxf(0.0f, 1.0f - dev.deadT * 0.25f);
     dev.y -= (3.0f + dev.deadT * 3.0f) * dt;
+    dev.hy -= (3.0f + dev.deadT * 3.0f) * dt;
     for (int i = 0; i < 2; i++) dev.h[i][1] -= (5.0f + dev.deadT * 4.0f) * dt;
     if (dev.deadT > 6.5f) { /* beyaz isik: yeryuzune don */
         fin.flash = 1.0f;
         respawn();
         portal_latch = 1; portal_t = 0; zp_latch = 1; zp_t = 0; fin.shake = 0;
         snd(SN_PORTAL, 1.0f, 1.0f);
-        say("YERYUZUNE DONDUN");
+        sayw("YERYUZUNE DONDUN");
+    }
+}
+static void devil_head_lock(void) { /* hedef: oyuncunun gozu agzin tam icinde kalsin */
+    float dx = pl.x - dev.hx, dz = pl.z - dev.hz, d = sqrtf(dx * dx + dz * dz) + 0.001f;
+    dx /= d; dz /= d;
+    dev.tx = pl.x - dx * MOUTH_Z; dev.ty = pl.y + eyeH + HEAD_DROP; dev.tz = pl.z - dz * MOUTH_Z;
+    dev.hyaw = atan2f(-dx, -dz);
+}
+static int devil_bite(void) { /* 1: oyuncu agiza yakalandi */
+    float fx = -sinf(dev.hyaw), fz = -cosf(dev.hyaw);
+    float mx = dev.hx + fx * MOUTH_Z, my = dev.hy - HEAD_DROP, mz = dev.hz + fz * MOUTH_Z;
+    float dx = pl.x - mx, dz = pl.z - mz;
+    snd(SN_BOOM, 1.0f, 0.7f); snd(SN_ROAR, 0.8f, 1.3f); fin.shake = 1.0f; dev.roar = 0.9f; dev.wave = 1.0f;
+    if (dx * dx + dz * dz < 5.8f * 5.8f && fabsf(pl.y + eyeH - my) < 7.5f) { /* yakalandin: agzinda tutar */
+        hurt(4.0f); snd(SN_BURP, 1.0f, 0.4f);
+        dev.hs = HS_GRAB; dev.ht = 0; dev.gp = 0; dev.gtm = 0; dev.gd = 0;
+        dev.sx = dev.hx; dev.sy = dev.hy; dev.sz = dev.hz;
+        pl.vx = pl.vy = pl.vz = 0; flying = 0; sprint = 0;
+        return 1;
+    }
+    return 0;
+}
+static void devil_head_update(float dt, float sk) {
+    if (dev.hs == HS_IDLE) { /* eski yerinde */
+        dev.hx = dev.x; dev.hy = dev.y; dev.hz = dev.z; dev.hyaw = dev.yaw;
+        if (dev.rise < 1.0f) return;
+        if (dev.hcool > 0) dev.hcool -= dt * sk;
+        if (dev.hcool <= 0 && dev.atk == 0) { /* eller bosta: kafa sarj olmaya baslar (uyari yazisi yok) */
+            dev.hs = HS_CHARGE; dev.ht = 0;
+            snd(SN_CHARGE, 1.0f, 0.35f); snd(SN_RUMBLE, 1.0f, 0.7f);
+        }
+        return;
+    }
+    dev.ht += dt;
+    if (dev.hs == HS_CHARGE) { /* geri cekilip titrer, enerji toplar */
+        float k = clampf(dev.ht * sk / HEAD_CHARGE_T, 0, 1);
+        float dx = pl.x - dev.x, dz = pl.z - dev.z, d = sqrtf(dx * dx + dz * dz) + 0.001f;
+        dx /= d; dz /= d;
+        dev.hyaw = atan2f(-dx, -dz);
+        dev.hx = dev.x - dx * 10.0f * sm(k) + sinf(gt * 55.0f) * 1.3f * k;
+        dev.hy = dev.y + sinf(gt * 47.0f) * 1.0f * k;
+        dev.hz = dev.z - dz * 10.0f * sm(k) + sinf(gt * 41.0f) * 0.7f * k;
+        fin.shake = fmaxf(fin.shake, 0.35f * k);
+        if (k >= 1.0f) { /* ani hucum */
+            dev.hs = HS_FLY; dev.ht = 0; dev.fsp = 14.0f; dev.wave = 1.0f; devil_head_lock();
+            snd(SN_ROAR, 1.0f, 0.75f); snd(SN_LASER, 0.9f, 0.5f); snd(SN_BOOM, 0.8f, 0.6f); fin.shake = 1.0f;
+        }
+    } else if (dev.hs == HS_FLY) { /* sudden ve hizli: ilk anlarda hafifce izler, sonra yonu kilitlenir */
+        if (dev.ht < 0.45f) devil_head_lock();
+        float dx = dev.tx - dev.hx, dy = dev.ty - dev.hy, dz = dev.tz - dev.hz, d = sqrtf(dx * dx + dy * dy + dz * dz) + 0.001f;
+        dev.fsp = fminf(dev.fsp + 200.0f * dt, fminf(56.0f * sk, 80.0f));
+        float step = dev.fsp * dt;
+        fin.shake = fmaxf(fin.shake, 0.3f);
+        if (d <= step + 0.05f || dev.ht > 5.0f) {
+            dev.hx = dev.tx; dev.hy = dev.ty; dev.hz = dev.tz;
+            if (!devil_bite()) { dev.hs = HS_BACK; dev.ht = 0; dev.hroar = 0; }
+        } else { dev.hx += dx / d * step; dev.hy += dy / d * step; dev.hz += dz / d * step; }
+    } else if (dev.hs == HS_GRAB) { /* agizda tutar: ciger, seni yavasca sindirir */
+        dev.gtm += dt;
+        float fx = -sinf(dev.hyaw), fz = -cosf(dev.hyaw);
+        dev.hx = dev.sx + sinf(gt * 2.1f) * 0.8f; dev.hy = dev.sy + sinf(gt * 3.3f) * 0.6f; dev.hz = dev.sz + cosf(gt * 1.9f) * 0.8f;
+        pl.x = dev.hx + fx * MOUTH_Z; pl.z = dev.hz + fz * MOUTH_Z; pl.y = dev.hy - HEAD_DROP - eyeH;
+        pl.vx = pl.vy = pl.vz = 0; flying = 0; sprint = 0;
+        fin.shake = fmaxf(fin.shake, 0.3f);
+        float rate = fmaxf(0.45f, 0.9f - dev.gtm * 0.05f); /* zamanla hizlanan sindirim */
+        dev.gd += dt;
+        if (dev.gd >= rate) { dev.gd = 0; hurt(1.0f); snd(SN_BURP, 0.7f, 0.45f + rndf() * 0.2f); snd(SN_RUMBLE, 0.5f, 1.3f); }
+        if (state != ST_PLAY) { dev.hs = HS_IDLE; dev.hcool = 8.0f; dev.gp = 0; }
+        else if (mode == 0 && dev.gtm > 9.0f) devil_spit(); /* yaratici modda olunmez: zamanla birakir */
+    } else if (dev.hs == HS_STUN) { /* once sertce geri sicrar, sonra onunde sersem sersem sallanir */
+        float k = sm(clampf(dev.ht / 0.9f, 0, 1));
+        float jolt = dev.ht < 0.5f ? sinf(dev.ht / 0.5f * PI) * 7.0f : 0.0f;
+        float shk = 2.2f * fmaxf(0.0f, 1.0f - dev.ht / HEAD_STUN_T);
+        float fx = -sinf(dev.hyaw), fz = -cosf(dev.hyaw), rx = cosf(dev.hyaw), rz = -sinf(dev.hyaw);
+        float wob = sinf(dev.ht * 17.0f) * shk;
+        dev.hx = lerp(dev.sx, dev.tx, k) - fx * jolt + rx * wob;
+        dev.hy = lerp(dev.sy, dev.ty, k) + sinf(dev.ht * 11.0f) * shk * 0.4f;
+        dev.hz = lerp(dev.sz, dev.tz, k) - fz * jolt + rz * wob;
+        if (dev.ht >= HEAD_STUN_T) { dev.hs = HS_BACK; dev.ht = 0; }
+    } else if (dev.hs == HS_BACK) { /* eski yerine doner */
+        float dx = dev.x - dev.hx, dy = dev.y - dev.hy, dz = dev.z - dev.hz, d = sqrtf(dx * dx + dy * dy + dz * dz);
+        float step = (22.0f + dev.ht * 30.0f) * dt;
+        dev.hyaw += wrapa(dev.yaw - dev.hyaw) * clampf(dt * 3.0f, 0, 1);
+        if (d <= step + 0.5f) {
+            dev.hx = dev.x; dev.hy = dev.y; dev.hz = dev.z; dev.hyaw = dev.yaw; dev.ht = 0;
+            if (dev.hroar) { /* yerine donunce bagirir */
+                dev.hs = HS_ROAR; dev.roar = 1.0f; fin.shake = 1.0f;
+                snd(SN_ROAR, 1.0f, 0.45f); snd(SN_ROAR, 0.7f, 0.65f); snd(SN_RUMBLE, 1.0f, 0.6f);
+            } else { dev.hs = HS_IDLE; dev.hcool = 12.0f + rndf() * 6.0f; dev.cool = fmaxf(dev.cool, 1.5f); }
+        } else { dev.hx += dx / d * step; dev.hy += dy / d * step; dev.hz += dz / d * step; }
+    } else { /* HS_ROAR */
+        dev.hx = dev.x + sinf(gt * 50.0f) * 0.7f; dev.hy = dev.y + sinf(gt * 43.0f) * 0.5f; dev.hz = dev.z; dev.hyaw = dev.yaw;
+        dev.roar = 1.0f; fin.shake = fmaxf(fin.shake, 0.55f);
+        if (dev.ht >= HEAD_ROAR_T) {
+            dev.hs = HS_IDLE; dev.hroar = 0; dev.boost = HEAD_BOOST_T;
+            dev.hcool = 12.0f + rndf() * 6.0f; dev.cool = 1.0f;
+        }
     }
 }
 static void devil_update(float dt) {
@@ -5781,7 +5947,9 @@ static void devil_update(float dt) {
     dev.t += dt;
     if (dev.dead) { devil_dying(dt); return; }
     if (dev.hurt > 0) dev.hurt -= dt;
-    float sk = dev.phase2 ? 1.25f : 1.0f;
+    float bk = dev.boost > 0 ? HEAD_BOOST_K : 1.0f; /* kukremeden sonra kisa sure biraz hizli */
+    if (dev.boost > 0) dev.boost -= dt;
+    float sk = (dev.phase2 ? 1.25f : 1.0f) * bk;
     dev.rise = clampf((dev.t - DEVIL_HEAD_T) / 10.0f, 0, 1); /* kafa: ellerden sonra */
     float rs = sm(dev.rise);
     float dist = lerp(105.0f, 62.0f, sm(clampf((dev.t - 6.0f) / 50.0f, 0, 1))); /* yavasca yaklasir */
@@ -5808,8 +5976,15 @@ static void devil_update(float dt) {
         float k = clampf(dt * 2.4f, 0, 1);
         dev.h[i][0] += (rx - dev.h[i][0]) * k; dev.h[i][1] += (ry - dev.h[i][1]) * k; dev.h[i][2] += (rz - dev.h[i][2]) * k;
     }
+    { /* kafa hizi (iz efekti icin) ve sok dalgasi */
+        float px0 = dev.hx, py0 = dev.hy, pz0 = dev.hz;
+        devil_head_update(dt, sk);
+        if (dt > 0.0001f) { dev.hvx = (dev.hx - px0) / dt; dev.hvy = (dev.hy - py0) / dt; dev.hvz = (dev.hz - pz0) / dt; }
+        if (dev.wave > 0) dev.wave -= dt * 1.5f;
+    }
     if (dev.rise < 1.0f) return;
     if (a == 0) {
+        if (dev.hs != HS_IDLE || dev.hcool <= 0) return; /* kafa saldirirken eller bekler */
         dev.cool -= dt;
         if (dev.cool <= 0) { /* bir el oyuncuya uzanir */
             dev.atk = 1; dev.hand ^= 1; dev.at = 0; dev.ax = pl.x; dev.az = pl.z;
@@ -5819,7 +5994,7 @@ static void devil_update(float dt) {
     }
     float *hp = dev.h[dev.hand];
     if (a == 1) { /* nisan: hedef oyuncuyu GECIKMELI izler -> kosarak kacilabilir */
-        dev.at += dt;
+        dev.at += dt * bk;
         float k = clampf(dt * 0.9f * sk, 0, 1);
         dev.ax += (pl.x - dev.ax) * k; dev.az += (pl.z - dev.az) * k;
         dev.gy = devil_ground(dev.ax, dev.az);
@@ -5867,7 +6042,8 @@ static void finale_update(float dt) {
         if (R < -1.0f) R = -1.0f;
         if (fin.ringR - R >= 2.0f || (R <= -1.0f && fin.ringR > -1.0f)) { fin_collapse_in(R, fin.ringR); fin.ringR = R; }
         if (!fin.told && fin.ringR < 40.0f) { fin.told = 1; say("KACACAK YER KALMADI..."); snd(SN_ROAR, 0.8f, 0.5f); }
-        if (pl.y < -10.0f || fin.t > fin.rmax / spd + 14.0f) enter_void();
+        if (fin.fallT > 0 || pl.y < 0.5f) fin.fallT += dt; /* dibe dustu: 2 sn sonra isinlan */
+        if (fin.fallT >= 2.0f || fin.t > fin.rmax / spd + 14.0f) enter_void();
     }
     if (cur_dim == 3) {
         void_t += dt;
@@ -5881,7 +6057,7 @@ static void finale_update(float dt) {
             mt = 1.0f;
             if (dev.t < DEVIL_HEAD_T) mi = 0.30f + 0.30f * clampf(dev.t / DEVIL_HANDS_T, 0, 1);
             else mi = 0.60f + 0.25f * dev.rise;
-            if (dev.atk == 1 || dev.atk == 2) mi += 0.12f;
+            if (dev.atk == 1 || dev.atk == 2 || dev.hs == HS_CHARGE || dev.hs == HS_FLY) mi += 0.12f;
             if (dev.phase2) mi += 0.10f;
         } else if (!dev.on && void_t > 2.0f) { mt = 0.55f; mi = 0.12f; }
         mus_tgt = mt; mus_it = clampf(mi, 0, 1);
@@ -6375,44 +6551,174 @@ static void draw_boss(void) {
 
 /* ---------------- KARA SEYTAN cizimi: dev kafa + iki el ---------------- */
 static u32 void_sky(void) {
-    float k = dev.on ? sm(clampf(dev.t / 12.0f, 0, 1)) : 0.0f;
-    (void)k;
     float r = dev.on ? clampf(dev.roar, 0, 1) : 0.0f; /* yalnizca kukremede kisa kirmizi kivilcim */
-    return RGBA(1 + (int)(16 * r), 0, 2 + (int)(2 * r), 255);
+    return RGBA(14 + (int)(22 * r), 7, 26 + (int)(4 * r), 255); /* koyu mor: karanlik ama siluetler secilir */
 }
 static void dpart(float ox, float oy, float oz, float yw, float lx, float ly, float lz, float hx, float hy, float hz, int r, int g, int b, int glow) {
     float fx = -sinf(yw), fz = -cosf(yw), rx = cosf(yw), rz = -sinf(yw);
     float x = ox + rx * lx + fx * lz, y = oy + ly, z = oz + rz * lx + fz * lz;
-    if (glow) ebox(x, y, z, hx, hy, hz, yw, r, g, b); else box(x, y, z, hx, hy, hz, yw, r, g, b);
+    /* govde parcalari koyu gok onunde secilsin diye (boyut karartmasi uygulanmadan) biraz aydinlatilir */
+    if (!glow) { r = r * 8 / 5 + 6; g = g * 8 / 5 + 4; b = b * 8 / 5 + 10; }
+    if (glow) ebox(x, y, z, hx, hy, hz, yw, r, g, b);
+    else { int d_ = cur_dim; cur_dim = 0; box(x, y, z, hx, hy, hz, yw, r, g, b); cur_dim = d_; }
 }
+static float devil_open(void) { /* agiz acikligi 0..1 */
+    float op = clampf(0.30f + dev.roar * 0.7f + 0.08f * sinf(gt * 1.1f), 0, 1);
+    if (dev.hs == HS_FLY) op = 1.0f;
+    else if (dev.hs == HS_CHARGE) op = 0.30f + 0.55f * clampf(dev.ht / HEAD_CHARGE_T, 0, 1);
+    else if (dev.hs == HS_GRAB) op = 0.62f + 0.14f * sinf(gt * 4.5f); /* ciger */
+    else if (dev.hs == HS_STUN) op = 0.55f;
+    return op;
+}
+static void dwp(float yw, float ox, float oy, float oz, float lx, float ly, float lz, float *x, float *y, float *z) {
+    float fx = -sinf(yw), fz = -cosf(yw), rx = cosf(yw), rz = -sinf(yw);
+    *x = ox + rx * lx + fx * lz; *y = oy + ly; *z = oz + rz * lx + fz * lz;
+}
+/* KARA SEYTAN kafasi: duz tepeli kara blok, yana ve yukari sivrilen boynuzlar, parlayan gozler, dev acik agiz ve V seklinde cene */
 static void draw_devil_head(void) {
-    float yw = dev.yaw, ox = dev.x, oy = dev.y, oz = dev.z;
-    float op = clampf(0.12f + dev.roar * 0.88f + 0.1f * sinf(gt * 1.1f), 0, 1);
+    float yw = dev.hyaw, ox = dev.hx, oy = dev.hy, oz = dev.hz;
     float pulse = 0.5f + 0.5f * sinf(gt * 3.0f);
+    float k = dev.hs == HS_CHARGE ? clampf(dev.ht / HEAD_CHARGE_T, 0, 1) : 0.0f;
+    float heat = (dev.hs == HS_FLY || dev.hs == HS_GRAB) ? 1.0f : (dev.hs == HS_CHARGE ? k : clampf(dev.roar, 0, 1) * 0.6f);
+    float op = devil_open(), jo = (1.0f - op) * 8.0f; /* alt cene: agiz actikca asagi iner */
+    /* goz rengi: normal kirmizi-beyaz; sarj: yanip soner; hucum/yakalama: beyaz-sicak; sersem: soluk mavi; hizli: turuncu */
+    int er = 255, eg = 70 + (int)(60 * pulse), eb = 60;
+    if (dev.hs == HS_CHARGE && sinf(dev.ht * dev.ht * 18.0f) > 0) { eg = 230; eb = 150; }
+    else if (dev.hs == HS_FLY || dev.hs == HS_GRAB) { eg = 235; eb = 215; }
+    else if (dev.hs == HS_STUN) { er = 90; eg = 120 + (int)(60 * pulse); eb = 255; }
+    else if (dev.boost > 0) { eg = 110 + (int)(60 * pulse); eb = 10; }
+    if (dev.hurt > 0 && dev.hhand == 2) { er = 255; eg = eb = 255; }
+    /* agiz ici: soluk kemik rengi, isinirken kizarir */
+    int wr = 205 + (int)(40 * heat), wg = 190 - (int)(115 * heat), wb = 205 - (int)(125 * heat);
+    int vr = 140 + (int)(90 * pulse * heat), vg = 18, vb = 38;
 #define DP(lx, ly, lz, hx, hy, hz, r, g, b, gl) dpart(ox, oy, oz, yw, lx, ly, lz, hx, hy, hz, r, g, b, gl)
-    DP(0, 0, 0, 13, 13, 11, 22, 18, 28, 0);                          /* kafatasi */
-    DP(0, 15.2f, -1, 10, 2.4f, 8, 17, 13, 22, 0);                    /* tepe */
-    DP(0, 4.8f, 10.6f, 13.3f, 2.2f, 2.0f, 12, 9, 17, 0);             /* kalin kas */
-    DP(0, -15, -2, 8, 6, 6, 8, 6, 12, 0);                            /* siste donen boyun */
-    DP(0, -23, -3, 5, 4, 4, 5, 4, 8, 0);
+    /* kafatasi: duz tepeli kara blok */
+    DP(0, 8.5f, -1, 13, 8.5f, 10, 26, 21, 34, 0);
+    DP(0, 17.4f, -1, 11.5f, 0.9f, 9, 18, 14, 26, 0);
+    for (int i = -1; i <= 1; i++) DP(i * 6.0f, 19.4f, -1, 0.8f, 1.5f, 0.8f, 30, 24, 40, 0); /* tepe dikenleri */
+    for (int i = 0; i < 4; i++) { /* catlak damarlari */
+        float cx = (i - 1.5f) * 5.2f;
+        DP(cx, 10.5f + (i & 1) * 2.0f, 9.05f, 0.25f, 3.5f, 0.1f, vr, vg, vb, 1);
+    }
     for (int s = -1; s <= 1; s += 2) {
-        DP(s * 10.5f, -7.5f, 8.0f, 3.0f, 5.0f, 3.0f, 17, 13, 22, 0);          /* yanak kemigi */
-        DP(s * 9.0f, 14.5f, -2, 2.4f, 3.0f, 2.4f, 38, 30, 46, 0);              /* boynuz: taban, orta, uc */
-        DP(s * 11.5f, 19.0f, -3, 1.8f, 3.2f, 1.8f, 38, 30, 46, 0);
-        DP(s * 14.0f, 24.0f, -4, 1.1f, 3.6f, 1.1f, 46, 36, 56, 0);
-        DP(s * 14.0f, 27.8f, -4, 0.5f, 0.6f, 0.5f, 255, 60, 40, 1);            /* boynuz ucu: kor gibi */
-        DP(s * 7.8f, 4.2f, 11.2f, 3.0f, 0.9f, 0.3f, 255, 30 + (int)(40 * pulse), 20, 1); /* gozler: parlayan yarik */
-        DP(s * 5.0f, 3.1f, 11.2f, 2.2f, 0.8f, 0.3f, 255, 30 + (int)(40 * pulse), 20, 1);
+        DP(s * 4.0f, 2.2f, 9.3f, 4.2f, 0.8f, 0.9f, 12, 9, 18, 0);          /* kalin kaslar: ofkeli bakis */
+        DP(s * 10.0f, 3.4f, 9.3f, 3.6f, 0.8f, 0.9f, 12, 9, 18, 0);
+        DP(s * 13.4f, -2.4f, 1.5f, 1.9f, 3.4f, 8.5f, 22, 17, 30, 0);        /* yanak: gorseldeki genis hat */
+        DP(s * 7.2f, -0.1f, 9.25f, 3.5f, 1.3f, 0.3f, 3, 2, 5, 0);           /* goz yuvasi */
+        DP(s * 8.9f, 0.45f, 9.6f, 1.5f, 0.45f, 0.2f, er, eg, eb, 1);        /* parlayan, hafif egik goz */
+        DP(s * 5.9f, -0.45f, 9.6f, 1.6f, 0.45f, 0.2f, er, eg, eb, 1);
+        DP(s * 7.2f, 0.0f, 9.75f, 0.7f, 0.3f, 0.12f, 255, 255, 255, 1);     /* goz cekirdegi */
+        DP(s * 12.2f, -3.0f + jo * 0.3f, 3.5f, 0.35f, 3.5f, 5.5f, wr * 5 / 9, wg * 5 / 9, wb * 5 / 9, 1); /* agzin yan duvarlari */
     }
-    float jy = -11.5f - op * 8.0f;
-    DP(0, -7.5f - op * 4.0f, 10.5f, 9.0f, 3.5f, 0.4f, 6, 2, 6, 0);                       /* agiz boslugu */
-    if (op > 0.05f) DP(0, -6.5f - op * 3.6f, 10.9f, 8.5f, 0.6f + op * 3.4f, 0.3f, 190, 35, 15, 1); /* icerideki kor isigi */
-    DP(0, jy, 7.0f, 10.5f, 2.6f, 7.0f, 20, 16, 26, 0);                                   /* alt cene */
+    /* boynuzlar: sagdaki uzun, soldaki kisa */
+    DP(14.6f, 12.6f, -1, 1.9f, 2.6f, 1.9f, 46, 37, 58, 0);
+    DP(16.3f, 16.6f, -1.5f, 1.5f, 2.4f, 1.5f, 46, 37, 58, 0);
+    DP(18.0f, 20.4f, -2, 1.1f, 2.1f, 1.1f, 46, 37, 58, 0);
+    DP(19.6f, 23.8f, -2.5f, 0.6f, 1.7f, 0.6f, 255, 60, 40, 1);
+    DP(-14.5f, 12.4f, -1, 1.8f, 2.2f, 1.8f, 46, 37, 58, 0);
+    DP(-15.9f, 15.5f, -1.5f, 1.3f, 1.7f, 1.3f, 46, 37, 58, 0);
+    DP(-16.9f, 18.1f, -2, 0.7f, 1.1f, 0.7f, 255, 60, 40, 1);
+    /* agiz boslugu: arka duvar, bogaz, damarlar, dil */
+    for (int i = 0; i < 8; i++) { /* arka duvar V seklindeki cenenin ic cizgisini izler */
+        float t = i / 7.0f;
+        DP(0, -0.8f - 14.4f * t + jo + 1.0f, -2, 12.6f - 10.4f * t, 1.3f, 0.5f, wr, wg, wb, 1);
+    }
+    DP(0, -5.0f + jo * 0.5f, -1.45f, 4.0f, 4.0f - jo * 0.3f, 0.2f, 28, 3, 10, 1);
+    for (int i = 0; i < 4; i++) DP(-6.0f + i * 4.0f, -3.5f + jo * 0.3f, -1.3f, 0.18f, 3.2f, 0.1f, vr, vg, vb, 1);
+    DP(0, -12.6f + jo * 0.7f + sinf(gt * 2.2f) * 0.3f, 3.5f, 3.2f, 0.9f, 4.5f, 90, 18, 34, 0);
+    /* alt cene: V seklinde, sivri */
+    for (int s = -1; s <= 1; s += 2)
+        for (int i = 0; i < 8; i++) {
+            float t = i / 7.0f;
+            DP(s * (12.6f - 10.4f * t), -0.8f - 14.4f * t + jo, 3.5f, 1.8f, 1.2f, 5.5f, 14, 11, 20, 0);
+        }
+    DP(0, -15.4f + jo, 3.5f, 3.6f, 1.1f, 5.5f, 14, 11, 20, 0);
+    /* disler: ustte sarkan azilar, altta yukselen sivri disler */
     for (int i = -3; i <= 3; i++) {
-        DP(i * 2.4f, -4.8f, 11.2f, 0.55f, 1.8f, 0.5f, 150, 142, 140, 1);                  /* ust disler */
-        DP(i * 2.4f, jy + 3.3f, 10.6f, 0.55f, 1.5f, 0.5f, 150, 142, 140, 1);              /* alt disler */
+        float len = 2.0f + 1.8f * cosf(i * 0.4f);
+        DP(i * 2.55f, -len * 0.5f, 8.4f, 0.5f, len * 0.5f, 0.4f, 225, 218, 205, 1);
     }
+    for (int s = -1; s <= 1; s += 2) DP(s * 10.6f, -3.2f, 8.4f, 0.7f, 3.2f, 0.55f, 235, 228, 215, 1);
+    static const float lt[6] = {-9.0f, -6.5f, -4.0f, 4.0f, 6.5f, 9.0f};
+    for (int i = 0; i < 6; i++) {
+        float t = (12.6f - fabsf(lt[i])) / 10.4f;
+        DP(lt[i], -0.8f - 14.4f * t + jo + 2.2f, 8.0f, 0.45f, 1.0f, 0.4f, 225, 218, 205, 1);
+    }
+    /* boyun: karanliga karisir */
+    DP(0, -19.5f, -6, 7.5f, 5, 4.5f, 8, 6, 12, 0);
+    DP(0, -27, -7, 5, 4, 3.5f, 5, 4, 8, 0);
 #undef DP
+}
+/* translucent efektler: hale, duman, sarj enerjisi, hucum izi, sok dalgasi, yakalama (asit ve kabarciklar) */
+static void draw_devil_fx(void) {
+    float yw = dev.hyaw, ox = dev.hx, oy = dev.hy, oz = dev.hz;
+    float pulse = 0.5f + 0.5f * sinf(gt * 3.0f);
+    float k = dev.hs == HS_CHARGE ? clampf(dev.ht / HEAD_CHARGE_T, 0, 1) : 0.0f;
+    float spd = sqrtf(dev.hvx * dev.hvx + dev.hvy * dev.hvy + dev.hvz * dev.hvz);
+    float hv = (dev.hs == HS_FLY || dev.hs == HS_GRAB) ? 1.0f : (dev.hs == HS_CHARGE ? k : 0.35f);
+    float wx, wy, wz;
+    /* 1) kafanin arkasinda kor gibi hale: siluet karanlik gokte secilsin */
+    box_alpha = (int)(40 + 60 * hv);
+    dpart(ox, oy, oz, yw, 0, 7, -15, 24, 28, 0.5f, 120, 18, 70, 1);
+    box_alpha = (int)(40 + 70 * hv);
+    dpart(ox, oy, oz, yw, 0, 7, -14, 17, 20, 0.4f, 190, 30, 45, 1);
+    /* 2) yukselen kara duman */
+    for (int i = 0; i < 12; i++) {
+        float p = fmodf(gt * 0.22f + i * 0.0833f, 1.0f), a = i * 2.39996f + gt * 0.4f, r_ = 9.0f + p * 9.0f, sz = 1.5f + p * 3.0f;
+        box_alpha = (int)(130 * (1.0f - p));
+        ebox(ox + cosf(a) * r_, oy + 12.0f + p * 26.0f, oz + sinf(a) * r_, sz, sz, sz, a, 60, 20, 80);
+    }
+    /* 3) sarj: enerji kureleri kafaya dogru toplanir, agizda kor topu buyur */
+    if (dev.hs == HS_CHARGE) {
+        float R = 46.0f * (1.0f - sm(k)) + 12.0f, s2 = 0.7f + 1.3f * k;
+        for (int i = 0; i < 18; i++) {
+            float a = i * 2.39996f + gt * 3.5f, yy = sinf(i * 1.7f + gt * 2.3f) * R * 0.6f, rr = sqrtf(fmaxf(R * R - yy * yy, 0.0f));
+            box_alpha = (int)(120 + 100 * k);
+            ebox(ox + cosf(a) * rr, oy + 4.0f + yy, oz + sinf(a) * rr, s2, s2, s2, a, 220, 40 + (int)(80 * pulse), 120);
+        }
+        dwp(yw, ox, oy, oz, 0, -6.0f, 4.0f, &wx, &wy, &wz);
+        box_alpha = (int)(90 + 110 * k);
+        ebox(wx, wy, wz, 1.0f + 4.0f * k, 1.0f + 4.0f * k, 1.0f + 4.0f * k, gt, 255, 80, 30);
+    }
+    /* 4) hucum izi: gozlerden kor cizgisi ve arkadan kara duman */
+    if (spd > 8.0f && (dev.hs == HS_FLY || dev.hs == HS_BACK)) {
+        float ivx = -dev.hvx / spd, ivy = -dev.hvy / spd, ivz = -dev.hvz / spd, sp = clampf(spd * 0.045f, 1.0f, 3.4f);
+        for (int s = -1; s <= 1; s += 2) {
+            dwp(yw, ox, oy, oz, s * 7.2f, 0, 9.8f, &wx, &wy, &wz);
+            for (int j = 1; j <= 9; j++) {
+                float f = 1.0f - j / 10.0f, sz = 0.25f + 0.85f * f;
+                box_alpha = (int)(210 * f);
+                ebox(wx + ivx * sp * j, wy + ivy * sp * j, wz + ivz * sp * j, sz, sz, sz, 0, 255, 50 + (int)(120 * f), 40);
+            }
+        }
+        for (int j = 1; j <= 8; j++) {
+            float f = 1.0f - j / 9.0f, sz = 1.0f + 5.0f * f;
+            box_alpha = (int)(110 * f);
+            ebox(ox + ivx * sp * j * 2.4f, oy + 4.0f + ivy * sp * j * 2.4f, oz + ivz * sp * j * 2.4f, sz, sz, sz, j, 50, 16, 70);
+        }
+    }
+    /* 5) sok dalgasi: hucumun basinda, vurulunca, isirinca ve tukurunce genisleyen halka */
+    if (dev.wave > 0.0f) {
+        float rad = 4.0f + (1.0f - dev.wave) * 40.0f;
+        box_alpha = (int)(230 * clampf(dev.wave, 0, 1));
+        for (int i = 0; i < 24; i++) {
+            float a = i * (2 * PI / 24);
+            dwp(yw, ox, oy, oz, cosf(a) * rad, 2.0f + sinf(a) * rad, 4.0f, &wx, &wy, &wz);
+            ebox(wx, wy, wz, 1.0f, 1.0f, 1.0f, yw, 255, 70, 60);
+        }
+    }
+    /* 6) agizda: sindirim asidi ve kabarciklar */
+    if (dev.hs == HS_GRAB) {
+        float lvl = clampf(dev.gtm / GRAB_DIGEST_T, 0, 1), jo = (1.0f - devil_open()) * 8.0f;
+        box_alpha = 110;
+        dpart(ox, oy, oz, yw, 0, -13.4f + jo * 0.7f + 5.5f * sm(lvl), 3.5f, 11.0f, 0.12f, 5.2f, 90, 190, 70, 1);
+        for (int i = 0; i < 10; i++) {
+            float p = fmodf(gt * 0.5f + i * 0.1f, 1.0f), sz = 0.3f + 0.3f * sinf(i * 2.7f + 1.0f);
+            box_alpha = (int)(150 * (1.0f - p));
+            dpart(ox, oy, oz, yw, sinf(i * 5.3f) * 8.5f, -12.0f + p * 9.0f, 1.0f + (0.5f + 0.5f * sinf(i * 3.1f)) * 7.0f, fabsf(sz), fabsf(sz), fabsf(sz), 150, 230, 90, 1);
+        }
+    }
+    box_alpha = 255;
 }
 static void draw_devil_hand(int h) {
     float yw = dev.yaw, side = h ? 1.0f : -1.0f;
@@ -6440,10 +6746,10 @@ static void draw_devil_hand(int h) {
 }
 static void draw_devil(void) {
     if (cur_dim != 3 || !dev.on) return;
-    float sfar = cam.far; cam.far = 260.0f;  /* VOID kapkaranlik ve sisli: Seytan yine de uzaktan (gozleri) secilsin */
+    float sfar = cam.far; cam.far = 260.0f;  /* Seytan uzaktan da cizilsin */
     sceGuDisable(GU_FOG);
     baton = 1;
-    if (in_view(dev.x, dev.y, dev.z, 45.0f)) draw_devil_head();
+    if (in_view(dev.hx, dev.hy, dev.hz, 45.0f)) draw_devil_head();
     for (int h = 0; h < 2; h++)
         if (in_view(dev.h[h][0], dev.h[h][1], dev.h[h][2], 28.0f)) draw_devil_hand(h);
     if (dev.atk == 1 || dev.atk == 2) { /* yerdeki kirmizi halka: el nereye inecek */
@@ -6454,7 +6760,12 @@ static void draw_devil(void) {
         }
         ebox(dev.ax, dev.gy + 0.12f, dev.az, 1.2f, 0.05f, 1.2f, 0, 255, 40 + (int)(60 * pulse), 30);
     }
-    bat_flush(); baton = 0;
+    bat_flush();
+    sceGuEnable(GU_BLEND); sceGuDepthMask(GU_TRUE); /* translucent efektler */
+    if (in_view(dev.hx, dev.hy, dev.hz, 70.0f)) draw_devil_fx();
+    bat_flush(); box_alpha = 255;
+    sceGuDepthMask(GU_FALSE); sceGuDisable(GU_BLEND);
+    baton = 0;
     sceGuEnable(GU_FOG); cam.far = sfar;
 }
 static void item_sprite(float cx, float cy, float cz, float hs, float yw, int tile) {
@@ -6907,6 +7218,33 @@ static void draw_devil_hud(void) {
     rect(x, y, (int)(w * f), 6, dev.phase2 ? RGBA(255, 90, 20, 255) : RGBA(190, 30, 150, 255));
     rect(x + w / 2, y - 2, 1, 10, RGBA(255, 255, 255, 120)); /* ikinci evre cizgisi */
 }
+/* ekran efektleri: hucumda kenar karartma ve hiz cizgileri, agizda tutulunca sindirim goruntusu */
+static void draw_devil_screen(void) {
+    if (cur_dim != 3 || !dev.on || dev.dead) return;
+    if (dev.hs == HS_CHARGE || dev.hs == HS_FLY) {
+        float k = dev.hs == HS_FLY ? 1.0f : clampf(dev.ht / HEAD_CHARGE_T, 0, 1) * 0.5f;
+        int v = (int)(26 * k);
+        rect(0, 0, SCR_W, v, RGBA(20, 0, 16, 120)); rect(0, SCR_H - v, SCR_W, v, RGBA(20, 0, 16, 120));
+        rect(0, 0, v, SCR_H, RGBA(20, 0, 16, 120)); rect(SCR_W - v, 0, v, SCR_H, RGBA(20, 0, 16, 120));
+        if (dev.hs == HS_FLY)
+            for (int i = 0; i < 12; i++) {
+                u32 hv = hsh(i, (int)(gt * 40.0f), 3);
+                int y = (int)(hv % SCR_H), l = 20 + (int)((hv >> 8) % 70);
+                rect(0, y, l, 1, RGBA(255, 255, 255, 45)); rect(SCR_W - l, y, l, 1, RGBA(255, 255, 255, 45));
+            }
+    }
+    if (dev.hs == HS_GRAB) {
+        float pr = clampf(dev.gtm / GRAB_DIGEST_T, 0, 1), pu = 0.5f + 0.5f * sinf(gt * 6.0f);
+        int v = 30 + (int)(50 * pu), ah = (int)(SCR_H * 0.10f + SCR_H * 0.45f * pr);
+        rect(0, 0, SCR_W, SCR_H, RGBA(70, 8, 30, 70 + (int)(60 * pr)));
+        rect(0, SCR_H - ah, SCR_W, ah, RGBA(80, 170, 50, 60 + (int)(50 * pr)));
+        rect(0, 0, SCR_W, v, RGBA(10, 0, 10, 150)); rect(0, SCR_H - v, SCR_W, v, RGBA(10, 0, 10, 150));
+        rect(0, 0, v, SCR_H, RGBA(10, 0, 10, 150)); rect(SCR_W - v, 0, v, SCR_H, RGBA(10, 0, 10, 150));
+        int w = 120, x = (SCR_W - w) / 2, y = SCR_H / 2 + 44; /* kurtulma cubugu (yazi yok) */
+        rect(x - 1, y - 1, w + 2, 7, RGBA(0, 0, 0, 180));
+        rect(x, y, (int)(w * clampf((float)dev.gp / GRAB_NEED, 0, 1)), 5, RGBA(255, 255, 255, 230));
+    }
+}
 static void draw_menu(void) {
     rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, 160));
     logo(SCR_W / 2, 8, 3, 0xFF55FF55);
@@ -7203,6 +7541,7 @@ static float eye_clearance(float ex, float ey, float ez) {
 }
 
 /* ---------------- ana dongu ---------------- */
+#define VOID_VIEW 120.0f   /* VOID gorus mesafesi (adalar seyrek oldugu icin ucuz) */
 static void frame(float dt, float fps) {
     anim_water(gt);
     /* gokyuzu */
@@ -7227,7 +7566,7 @@ static void frame(float dt, float fps) {
         int lamp = inv[hot].id == GLOW;
         fogfar = lamp ? 24.0f : 11.0f; fognear = lamp ? 5.0f : 1.5f;
         if (cur_dim == 2) { fogfar = 44.0f; fognear = 14.0f; } /* Zigher: magma isigi ile daha genis gorus */
-        if (cur_dim == 3) { fogfar = lamp ? 44.0f : 26.0f; fognear = lamp ? 9.0f : 4.0f; } /* VOID: kapkaranlik; parlaktas biraz aydinlatir */
+        if (cur_dim == 3) fogfar = VOID_VIEW; /* VOID: sis yok, yalnizca gorus mesafesi */
         if (cur_dim == 1 && boss.light > 0) { /* boss savasi: arena aydinlanir */
             fogfar = lerp(fogfar, 56.0f, boss.light); fognear = lerp(fognear, 24.0f, boss.light);
         }
@@ -7243,13 +7582,14 @@ static void frame(float dt, float fps) {
         sky_dot(-cosf(a), sinf(a), 0.25f, 10, RGBA(255, 250, 180, 255));
         sky_dot(cosf(a), -sinf(a), -0.25f, 10, RGBA(225, 230, 240, 255));
     }
-    /* VOID: gokyuzunde yildiz yok, her sey kapkaranlik */
+    /* VOID: gokyuzunde yildiz yok, karanlik atmosfer */
     flush2d();
 
     /* 3D */
     sceGuEnable(GU_DEPTH_TEST); sceGuDisable(GU_BLEND);
     sceGuEnable(GU_FOG);
-    sceGuFog(fognear, fogfar, skyc);
+    if (cur_dim == 3) sceGuFog(1000.0f, 2000.0f, skyc); /* VOID: sis hicbir seyi etkilemeyecek kadar uzakta */
+    else sceGuFog(fognear, fogfar, skyc);
     sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
     /* yakin kirpma duzlemi duvara yaklastikca kuculur: kose noktalari bloga giremez (x-ray yok) */
     float clear = eye_clearance(cam.ex, cam.ey, cam.ez);
@@ -7322,6 +7662,7 @@ static void frame(float dt, float fps) {
     if (portal_t > 0) rect(0, 0, SCR_W, SCR_H, RGBA(14, 0, 24, (int)(255 * clampf(portal_t / 1.1f, 0, 1))));
     if (zp_t > 0) rect(0, 0, SCR_W, SCR_H, RGBA(130, 30, 190, (int)(230 * clampf(zp_t / 1.5f, 0, 1))));
     if (fin.flash > 0) rect(0, 0, SCR_W, SCR_H, RGBA(255, 255, 255, (int)(255 * clampf(fin.flash, 0, 1)))); /* patlama parlamasi */
+    if (state == ST_PLAY) draw_devil_screen();
     if (fade_in > 0) rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * clampf(fade_in, 0, 1))));
     if (state == ST_PLAY || state == ST_DEAD) { draw_hud(fps); draw_boss_hud(); draw_devil_hud(); }
     if (state == ST_MENU) draw_menu();
@@ -7370,8 +7711,8 @@ static void menu_action(void) {
     case MN_SAVE:
         if (fin.stage == 2) { say("SIMDI KAYDEDILEMEZ!"); state = ST_PLAY; break; } /* dunya cokerken kayit alinmaz */
         say(save_world() ? "DUNYA KAYDEDILDI" : "KAYIT BASARISIZ"); state = ST_PLAY; break;
-    case MN_LOAD: show_loading(); say(load_world() ? "DUNYA YUKLENDI" : "KAYIT YUKLENEMEDI"); state = ST_PLAY; break;
-    case MN_NEW: show_loading(); new_game((u32)time(NULL)); state = ST_PLAY; say("YENI DUNYA"); break;
+    case MN_LOAD: show_loading(); sayw(load_world() ? "DUNYA YUKLENDI" : "KAYIT YUKLENEMEDI"); state = ST_PLAY; break;
+    case MN_NEW: show_loading(); new_game((u32)time(NULL)); state = ST_PLAY; sayw("YENI DUNYA"); break;
     case MN_QUIT: sceKernelExitGame(); break;
     }
 }
@@ -7508,10 +7849,10 @@ int main(void) {
                 if (titSel <= 1) {
                     mode = titSel == 0 ? 1 : 0;
                     show_loading(); new_game((u32)time(NULL)); state = ST_PLAY;
-                    say(mode ? "HAYATTA KAL: AGAC KIR!" : "YARATICI MOD");
+                    sayw(mode ? "HAYATTA KAL: AGAC KIR!" : "YARATICI MOD");
                 } else if (titSel == 2) {
                     show_loading();
-                    if (load_world()) { state = ST_PLAY; say("DUNYA YUKLENDI"); } else titMsg = 1;
+                    if (load_world()) { state = ST_PLAY; sayw("DUNYA YUKLENDI"); } else titMsg = 1;
                 } else sceKernelExitGame();
             }
             break;
