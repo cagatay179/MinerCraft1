@@ -56,7 +56,7 @@
  *   2. cekirdek -> portal patlar, ekran sallanir, dunya KENARLARDAN baslayarak merkeze dogru yok olur (sonunda ortada kacacak yer kalmaz),
  *   asagi dusersin ve VOID boyutuna gecersin: bos uzayda yuzen, parca parca adalar (karanlik dunya geri gelmez).
  *   VOID karanlik bir atmosfere sahiptir (koyu mor gok, los isik) ama SIS YOKTUR: adalar uzaktan secilir.
- *   Inince agir bir carpma olur.
+ *   Inince carpma efekti olur (sarsinti, ses) ama HASAR YOKTUR.
  *   VOID'de kisa bir sure sonra KARA SEYTAN (yalnizca dev bir kafa ve iki el) yukselir. Elleri sana YAVASCA uzanir:
  *   hedef halkasi seni GECIKMELI takip eder, kosarak kacabilirsin; yere inen el adayi parcalar ve 3 sn yerde yatar.
  *   Yerde yatan ele R ile vur (avucundaki parlayan nokta zayif nokta; TNT de ise yarar): ekranin ustunde CAN BARI vardir.
@@ -5698,11 +5698,11 @@ static void fin_collapse_in(float rin, float rout) {
             mark_box(x - 1, 0, z - 1, x + 1, WY - 1, z + 1, pd < 36.0f * 36.0f);
         }
 }
-static void void_land(void) { /* VOID'e ilk inis: agir carpma */
+static void void_land(void) { /* VOID'e ilk inis: hasarsiz carpma efekti */
     snd(SN_BOOM, 1.0f, 0.65f); snd(SN_RUMBLE, 0.9f, 0.7f);
     fin.shake = 1.0f;
     for (int i = 0; i < 14; i++) spawn_particles((int)floorf(pl.x) + (int)(rnd() % 5) - 2, (int)floorf(pl.y) - 1, (int)floorf(pl.z) + (int)(rnd() % 5) - 2, DARKROCK);
-    if (mode == 1 && hp > 1.0f) hurt(fminf(6.0f, hp - 1.0f)); /* olumcul degil ama hissedilir */
+    /* VOID'e ilk inista hasar yok: yalnizca ses, sarsinti ve toz efekti */
 }
 static void enter_void(void) {
     void_done = 1; fin.stage = 0; fin.t = 0; fin.fallT = 0; fin.softland = 1; fin.cd = 0;
@@ -5841,7 +5841,7 @@ static int devil_ray(float reach, float *dist, int *which) {
     if (cur_dim != 3 || !dev.on || dev.dead || dev.rise < 1.0f) return 0;
     if (dev.hs == HS_GRAB) { *which = 2; *dist = 0.5f; return 1; } /* agizdayken her R vurusu sayilir */
     static const float lo[3] = {-7.5f, -3.0f, -18.0f}, hi[3] = {7.5f, 2.7f, 22.5f};
-    static const float hlo[3] = {-15.0f, -40.0f, -11.0f}, hhi[3] = {14.0f, 19.0f, HEAD_FRONT + 2.5f};
+    static const float hlo[3] = {-15.0f, -35.0f, -11.0f}, hhi[3] = {14.0f, 19.0f, HEAD_FRONT + 1.5f};
     int best = 0; float bt = reach, t;
     for (int h = 0; h < 2; h++)
         if (devil_box_ray(dev.h[h][0], dev.h[h][1], dev.h[h][2], dev.yaw, lo, hi, bt, &t)) { bt = t; best = 1; *which = h; }
@@ -6610,8 +6610,8 @@ static void dwp(float yw, float ox, float oy, float oz, float lx, float ly, floa
 #define DEV_EYE_Z 9.3f
 /* MUTSUZ agiz: ust kenar kemer seklinde, kose asagi sarkik. (x yerel yatay konum) */
 static float devil_lip_top(float x) { float u = x / 12.0f; return -1.0f - 8.0f * u * u; }
-static float devil_lip_bot(float x, float jo) { float u = x / 12.0f; return -13.0f - 12.0f * u * u + jo; }
-static float devil_chin_bot(float x, float jo) { float u = x / 14.0f; if (u > 1) u = 1; return -38.0f + 4.0f * u * u * u * u + jo; } /* buyuk ama dengeli, kalin cene */
+static float devil_lip_bot(float x, float jo) { float u = x / 12.0f; return -13.0f - 10.0f * u * u + jo; }
+static float devil_chin_bot(float x, float jo) { float u = fabsf(x) / 14.0f; if (u > 1) u = 1; return -33.0f + 8.0f * powf(u, 1.4f) + jo; } /* sivri cene: U ile V arasi */
 /* yerel yukseklikte (yy) agzin yari genisligi (asit / kabarciklar icin) */
 static float devil_mouth_hw(float yy, float jo) { (void)jo; return 12.0f * sqrtf(clampf((-1.0f - yy) / 8.0f, 0, 1)); }
 static void devil_eye_col(int *r, int *g, int *b) {
@@ -6658,7 +6658,7 @@ static void draw_devil_head(void) {
         float yt = devil_lip_top(x), yb = devil_lip_bot(x, jo), yc = devil_chin_bot(x, jo);
         DP(x, (yt + yb) * 0.5f, -2, 1.15f, (yt - yb) * 0.5f, 0.5f, wr, wg, wb);        /* beyaz ic */
         DP(x, (0.5f + yt) * 0.5f, 3.5f, 1.15f, (0.5f - yt) * 0.5f + 0.1f, 5.5f, bk, 0, 0); /* ust dudak */
-        DP(x, (yb + 0.3f + yc) * 0.5f, 4.5f, 1.15f, (yb + 0.3f - yc) * 0.5f, 7.5f, bk, 0, 0); /* BUYUK cene: one dogru cikik */
+        DP(x, (yb + 0.3f + yc) * 0.5f, 4.0f, 1.15f, (yb + 0.3f - yc) * 0.5f, 7.0f - 2.0f * fminf(fabsf(x) / 12.0f, 1.0f), bk, 0, 0); /* sivri cene: ortada one cikik, yanlara dogru kafayla birlesir */
     }
     /* iki kucucuk, korkunc goz (ince kara gozbebegi cizgisiyle) */
     for (int s = -1; s <= 1; s += 2) {
@@ -6769,7 +6769,7 @@ static void draw_devil(void) {
     float sfar = cam.far; cam.far = 260.0f;  /* Seytan uzaktan da cizilsin */
     sceGuDisable(GU_FOG);
     baton = 1;
-    if (in_view(dev.hx, dev.hy, dev.hz, 52.0f)) draw_devil_head();
+    if (in_view(dev.hx, dev.hy, dev.hz, 48.0f)) draw_devil_head();
     for (int h = 0; h < 2; h++)
         if (in_view(dev.h[h][0], dev.h[h][1], dev.h[h][2], 28.0f)) draw_devil_hand(h);
     if (dev.atk == 1 || dev.atk == 2) { /* yerdeki kirmizi halka: el nereye inecek */
