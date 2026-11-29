@@ -5894,7 +5894,7 @@ static void devil_head_update(float dt, float sk) {
         if (dev.hcool > 0) dev.hcool -= dt * sk;
         if (dev.hcool <= 0 && dev.atk == 0) { /* eller bosta: kafa sarj olmaya baslar (uyari yazisi yok) */
             dev.hs = HS_CHARGE; dev.ht = 0;
-            snd(SN_CHARGE, 1.0f, 0.35f); snd(SN_RUMBLE, 1.0f, 0.7f); snd(SN_ROAR, 1.0f, 0.55f);
+            snd(SN_CHARGE, 1.0f, 0.35f); snd(SN_RUMBLE, 1.0f, 0.7f);
         }
         return;
     }
@@ -5909,10 +5909,10 @@ static void devil_head_update(float dt, float sk) {
         dev.hx = dev.x - dx * 10.0f * sm(k) + (sinf(gt * 71.0f) + 0.6f * sinf(gt * 37.0f)) * tr * 0.7f;
         dev.hy = dev.y + (sinf(gt * 59.0f) + 0.5f * sinf(gt * 83.0f)) * tr * 0.6f;
         dev.hz = dev.z - dz * 10.0f * sm(k) + (sinf(gt * 47.0f) + 0.6f * sinf(gt * 91.0f)) * tr * 0.5f;
-        dev.roar = 1.0f;
+        dev.roar = 0.0f;
         fin.shake = fmaxf(fin.shake, 0.45f + 0.4f * k);
         if (floorf(dev.ht * 3.5f) != floorf((dev.ht - dt) * 3.5f)) { /* surekli bagirma */
-            snd(SN_ROAR, 1.0f, 0.55f + 0.5f * k); snd(SN_RUMBLE, 0.8f, 0.6f + 0.4f * k);
+            snd(SN_CHARGE, 0.9f, 0.5f + 0.9f * k); snd(SN_RUMBLE, 0.8f, 0.6f + 0.4f * k); /* bagirma yok: yukselen enerji / guruldama sesi */
         }
         if (k >= 1.0f) { /* ani hucum */
             dev.hs = HS_FLY; dev.ht = 0; dev.fsp = 14.0f; dev.wave = 1.0f; devil_head_lock();
@@ -6595,7 +6595,7 @@ static void dpart(float ox, float oy, float oz, float yw, float lx, float ly, fl
 static float devil_open(void) { /* agiz acikligi 0..1 */
     float op = clampf(0.30f + dev.roar * 0.7f + 0.08f * sinf(gt * 1.1f), 0, 1);
     if (dev.hs == HS_FLY) op = 1.0f;
-    else if (dev.hs == HS_CHARGE) op = clampf(0.75f + 0.25f * sinf(dev.ht * 48.0f), 0, 1); /* agiz kocaman acik, cene titrer (bagiriyor) */
+    else if (dev.hs == HS_CHARGE) op = clampf(0.50f + 0.12f * sinf(dev.ht * 48.0f), 0, 1); /* agiz yari acik, cene titrer (bagirmaz) */
     else if (dev.hs == HS_GRAB) op = 0.62f + 0.14f * sinf(gt * 4.5f); /* ciger */
     else if (dev.hs == HS_STUN) op = 0.55f;
     return op;
