@@ -80,9 +80,13 @@
  *   cekirdek sarj olur, ondan bir ISIN cikip sana carpar, KARA SEYTAN'a donusursun ve OYUN BITER (X: ana menu).
  *   Cekirdek senden ayrildiktan sonra artik kacis yoktur; kacmak icin ondan ONCE (bekleme ya da yillar akarken)
  *   VOID'de asagi atla (olursun, yeryuzunde yeniden dogarsin), cekirdek cebinde kalir.
- *   Yeryuzunde (yeniden dogduktan sonra kapinin onune gidip) cekirdegi KARANLIK DUNYA PORTALINA (magara kapisinin icine)
- *   atarsan (SELECT + KARE ile esyayi at) portalin rengi SARIYA doner (~4 sn parlar ve titrer), sonra karanlik dunya
- *   AYDINLIK DUNYAYA donusur: yeni, hep gunduz bir dunya dogar. Zaman akarken ve portal sararirken oyun kaydedilemez.
+ *   Yeryuzunde kapinin onune gidip cekirdegi KARANLIK DUNYA PORTALINA (magara kapisinin icine) atarsan
+ *   (SELECT + KARE ile esyayi at) portalin rengi SARIYA doner (~4 sn parlar ve titrer), sonra PATLAR (beyaz isik, sarsinti,
+ *   sari kivilcimlar ve sok dalgasi). Bu Kara Seytan / Kara Sheerha yenilmeden de calisir (DUNYA CEKIRDEGI cebinde olsun yeter).
+ *   Portal OLDUGU YERDE kalir (yeryuzu degismez, sari renkte parlar); yalnizca karanlik dunya (ya da VOID) yok olur ve yerine
+ *   AYDINLIK DUNYA gelir: hep gunduz, cimli, agacli, koyun / domuzlu yeni bir arazi; boss ve arena yoktur.
+ *   Magaradaki portaldan yeryuzu <-> aydinlik dunya arasinda istedigin kadar gidip gelebilirsin (aydinlik dunyada da ayni
+ *   yerde, ayni sari portal durur). Zaman akarken ve portal sararirken oyun kaydedilemez.
  *
  * ZIGHER BOYUTU
  *   Obsidyenden en az 2 genis x 3 yuksek (cerceve 4x5) bir portal cercevesi yap, icini cakmakla
@@ -1662,6 +1666,9 @@ static const struct { const char *n; u8 c[9]; float h; } BI[NB] = {
 static u8 worlds[3][NW];   /* 0 = yeryuzu, 1 = karanlik dunya, 2 = Zigher; boyut 3 (VOID) worlds[1] bellegini kullanir */
 static u8 *world = worlds[0];
 static int cur_dim;
+static int reborn;         /* DUNYA CEKIRDEGI karanlik dunya portalina atildi: karanlik dunya yok oldu, yerine AYDINLIK DUNYA geldi (cur_dim 1) */
+#define LIGHTW (cur_dim == 1 && reborn)      /* aydinlik dunyadayiz */
+#define DARKDIM (cur_dim && !LIGHTW)         /* karanlik boyutlardan biri (karanlik dunya, Zigher, VOID) */
 static signed char topy[WX * WZ];
 static u8 hmap[WX * WZ];
 
@@ -2538,14 +2545,14 @@ static unsigned short lum565(float s) {
     int l = (int)(s * 255.0f);
     if (l > 255) l = 255;
     int r = l, g = l, b = l;
-    if (cur_dim) { r = (int)(l * DIM_R); g = (int)(l * DIM_G); b = (int)(l * DIM_B); }
+    if (DARKDIM) { r = (int)(l * DIM_R); g = (int)(l * DIM_G); b = (int)(l * DIM_B); }
     return (unsigned short)((r >> 3) | ((g >> 2) << 5) | ((b >> 3) << 11));
 }
 static unsigned short lum4444(float s, int a) {
     int l = (int)(s * 255.0f);
     if (l > 255) l = 255;
     int r = l, g = l, b = l;
-    if (cur_dim) { r = (int)(l * DIM_R); g = (int)(l * DIM_G); b = (int)(l * DIM_B); }
+    if (DARKDIM) { r = (int)(l * DIM_R); g = (int)(l * DIM_G); b = (int)(l * DIM_B); }
     return (unsigned short)((r >> 4) | ((g >> 4) << 4) | ((b >> 4) << 8) | ((a >> 4) << 12));
 }
 
@@ -2554,7 +2561,7 @@ static void emit_face(MB *m, int x, int y, int z, int f, u8 b, int trans) {
     int nx = x + FN[f][0], ny = y + FN[f][1], nz = z + FN[f][2];
     float var = 0.92f + (hsh(x, y, z) & 7) * 0.012f;
     float lt = lit(nx, ny, nz) ? 1.0f : 0.5f;
-    if (b == GLOW || b == FIRE || b == MAGMA || b == CRYOBS || b == ZPORTAL) lt = cur_dim ? 2.2f : 1.2f;
+    if (b == GLOW || b == FIRE || b == MAGMA || b == CRYOBS || b == ZPORTAL) lt = DARKDIM ? 2.2f : 1.2f;
     float sh = FSH[f] * lt * var;
     int water = is_water(b);
     int tile = TILE[b][f == 2 ? 0 : (f == 3 ? 2 : 1)];
@@ -3194,12 +3201,13 @@ typedef struct { int phase; float wait, t, year, rot, fx, fy, fz, cx, cy, cz, cd
 static Eon eon;
 static float end_t;        /* oyun sonu ekraninin sayaci */
 static int devil_form;     /* isin carpti: Kara Seytan oldun (oyun biter) */
-static int reborn;         /* DUNYA CEKIRDEGI karanlik dunya portalina atildi: aydinlik dunya dogdu */
 static void finale_core(void);
 static int void_death;     /* VOID'de dibe dusup OLDUN (yaratici modda da): yeniden dogunca yeryuzune donersin */
 #define GOLD_T 4.2f        /* portalin sararip aydinlik dunyanin dogmasina kadar gecen sure */
 static int gold_on;        /* DUNYA CEKIRDEGI karanlik dunya portalina atildi: portal sararir, sonra aydinlik dunya dogar */
 static float gold_t;
+#define GOLD_POP_T 1.6f   /* portal patladiktan sonra efektin suresi */
+static float gold_pop;    /* > 0: portal patlama efekti suruyor */
 static void devil_start(int resumed);
 static void devil_hit(int h, float dmg);
 static int devil_ray(float reach, float *dist, int *which);
@@ -4132,7 +4140,7 @@ static void boss_state_reset(void) { /* oyuncu boyuttan ayrilir ya da olurse bos
 static void boss_dim_change(void) { boss_state_reset(); }
 static void boss_load_check(void) { /* kayit yuklenince: arena yoksa (eski kayit) kur; yenildi mi bak */
     boss_setup();
-    if (void_done) { boss.on = 0; return; } /* karanlik dunya yikildi: yerinde VOID var */
+    if (void_done || reborn) { boss.on = 0; return; } /* karanlik dunya yikildi (VOID) ya da aydinlik dunyaya donustu: boss yok */
     if (!boss.on) return;
     u8 m = worlds[1][IDX(boss.cx, boss.cy - 1, boss.cz)];
     if (m != FRAME && m != BEDROCK) { boss_build_arena(worlds[1]); m = FRAME; }
@@ -4157,6 +4165,20 @@ static void gen_dark(void) {
     build_cave(cave.x, cave.y, cave.z, 1);
     boss_setup(); boss_build_arena(worlds[1]); /* KARA SHEERHA arenasi */
     world = worlds[0];
+}
+/* ---- AYDINLIK DUNYA: DUNYA CEKIRDEGI karanlik dunya portalina atilinca karanlik dunyanin (worlds[1]) yerine gecer ----
+ * Yeni, hep gunduz bir arazi; magara kapisi / portal yeryuzundekiyle AYNI yerde durur, boss arenasi yoktur. */
+static void gen_light(void) {
+    u32 keep_seed = seed, keep_rng = rngs;
+    u8 *keepw = world;
+    world = worlds[1];
+    gen_world(keep_seed * 2654435761u + 0x51ED270Bu + (u32)time(NULL));
+    grade_plaza();      /* kapinin onu duz */
+    raise_rim();        /* kuzey kenarda dag */
+    build_cave(cave.x, cave.y, cave.z, 1); /* portal: yeryuzundeki kapinin tam karsiligi */
+    world = keepw;
+    seed = keep_seed; rngs = keep_rng ^ (u32)time(NULL);
+    for (int z = 0; z < WZ; z++) for (int x = 0; x < WX; x++) update_top(x, z); /* ust yukseklik tablosu yeryuzune geri doner */
 }
 /* ---- Zigher boyutu: kirmizi, acik tavanli netherrack diyari; ortada donus portali ---- */
 #define ZIG_X (WX / 2)
@@ -4293,12 +4315,26 @@ static void set_dim(int d) {
     cur_dim = d; world = worlds[d == 3 ? 1 : d];
     for (int z = 0; z < WZ; z++) for (int x = 0; x < WX; x++) update_top(x, z);
 }
+static void spawn_mob(int type, float x, float y, float z);
+static void light_animals(void) { /* aydinlik dunyaya her girista kapinin cevresine koyun / domuz */
+    int placed = 0;
+    for (int tries = 0; tries < 500 && placed < 12; tries++) {
+        int range = tries < 250 ? 22 : 50;
+        int px = cave.x + (int)(rndf() * range * 2 - range), pz = cave.z + 8 + (int)(rndf() * range * 2 - range);
+        if (px < 2 || pz < 2 || px >= WX - 2 || pz >= WZ - 2) continue;
+        int y = topy[px + WX * pz];
+        if (y < SEA || gb(px, y, pz) != GRASS || solid_b(gb(px, y + 1, pz)) || solid_b(gb(px, y + 2, pz))) continue;
+        spawn_mob(placed < 7 ? MOB_SHEEP : MOB_PIG, px + .5f, y + 1, pz + .5f);
+        placed++;
+    }
+}
 static void change_dim(int d) {
     if (d != 3) { memset(&dev, 0, sizeof(dev)); fin.softland = 0; }
     fall_land_all();
     boss_dim_change();
     set_dim(d);
     reset_entities();
+    if (LIGHTW) light_animals();
     rebuild_all();
     sim_rescan();
 }
@@ -4335,12 +4371,12 @@ static void update_zportal(float dt) {
 }
 static void travel(void) {
     if (gold_on) { portal_latch = 1; portal_t = 0; return; } /* portal sararirken gecilmez */
-    if (!cur_dim && void_done) { sayw(count_item(EARTHCORE) ? "CEKIRDEGI PORTALA AT!" : "KARANLIK DUNYA YOK OLDU..."); portal_latch = 1; portal_t = 0; return; }
+    if (!cur_dim && void_done && !reborn) { sayw(count_item(EARTHCORE) ? "CEKIRDEGI PORTALA AT!" : "KARANLIK DUNYA YOK OLDU..."); portal_latch = 1; portal_t = 0; return; }
     change_dim(!cur_dim);
     pl.x = cave.x + 0.5f; pl.y = (float)cave.y; pl.z = cave.z + 2.5f;
     pl.vx = pl.vy = pl.vz = 0; yaw = PI; pitch = 0;
     portal_latch = 1; portal_t = 0; fade_in = 1.0f;
-    sayw(cur_dim ? "KARANLIK DUNYA..." : "YERYUZUNE DONDUN");
+    sayw(cur_dim ? (reborn ? "AYDINLIK DUNYA..." : "KARANLIK DUNYA...") : "YERYUZUNE DONDUN");
 }
 /* VOID'de asagi atladin (ada kenarindan dustun ya da dibe indin): olmezsin, dogrudan yeryuzune (normal dunyaya) donersin.
  * Magara kapisinin onunda dogarsin; DUNYA CEKIRDEGI varsa kapinin icindeki KARANLIK DUNYA PORTALINA atarak aydinlik dunya dogar. */
@@ -4450,7 +4486,7 @@ static void new_game(u32 sd) {
     told_cave = told_ruin = portal_latch = 0; portal_t = fade_in = 0; inv_t = 0;
     zp_t = 0; zp_latch = 0; zov_on = 0;
     memset(&fin, 0, sizeof(fin)); memset(&dev, 0, sizeof(dev)); void_done = 0; void_t = 0; can_fly = 0; devil_beaten = 0;
-    memset(&eon, 0, sizeof(eon)); devil_form = 0; reborn = 0; void_death = 0; gold_on = 0; gold_t = 0;
+    memset(&eon, 0, sizeof(eon)); devil_form = 0; reborn = 0; void_death = 0; gold_on = 0; gold_t = 0; gold_pop = 0;
     bedSet = 0;
     if (mode == 0) starter_kit(); else memset(inv, 0, sizeof(inv));
     respawn();
@@ -4576,9 +4612,9 @@ static int load_world(void) {
     int edim = ex.dim & 7;
     void_done = v5 && (ex.dim & 8) != 0;
     can_fly = v5 && (ex.dim & 16) != 0; devil_beaten = v5 && (ex.dim & 32) != 0;
-    devil_form = 0; reborn = v5 && (ex.dim & 128) != 0; memset(&eon, 0, sizeof(eon)); void_death = 0; gold_on = 0; gold_t = 0;
+    devil_form = 0; reborn = v5 && (ex.dim & 128) != 0; memset(&eon, 0, sizeof(eon)); void_death = 0; gold_on = 0; gold_t = 0; gold_pop = 0;
     memset(&fin, 0, sizeof(fin)); memset(&dev, 0, sizeof(dev)); void_t = 0;
-    cur_dim = (v4 && cave.on && edim == 1 && !void_done) ? 1 : ((v5 && edim == 2) ? 2 : ((v5 && void_done && edim == 3) ? 3 : 0));
+    cur_dim = (v4 && cave.on && edim == 1 && (!void_done || reborn)) ? 1 : ((v5 && edim == 2) ? 2 : ((v5 && void_done && edim == 3) ? 3 : 0));
     zov_on = v5 && zs.zov_on && inb(zs.zov_x, zs.zov_y, zs.zov_z); zov_x = zs.zov_x; zov_y = zs.zov_y; zov_z = zs.zov_z;
     world = worlds[cur_dim == 3 ? 1 : cur_dim];
     boss_load_check();
@@ -6115,7 +6151,7 @@ static void devil_update(float dt) {
  *   - sonra DUNYA CEKIRDEGI senden cikar, ortada havada asili kalir ve CURUR; kuruyunca ondan bir ISIN cikip sana carpar,
  *     KARA SEYTAN'a donusursun ve OYUN BITER.
  * Bu surece girmeden VOID'de asagi atlarsan dogrudan yeryuzune donersin; DUNYA CEKIRDEGI'ni yeryuzundeki KARANLIK DUNYA
- * PORTALINA (magara kapisinin ici) atarsan cekirdek AYDINLIK DUNYAYA donusur. */
+ * PORTALINA (magara kapisinin ici) atarsan portal patlar ve karanlik dunya AYDINLIK DUNYAYA donusur (portal yerinde kalir). */
 #define EC 6                         /* kaba izgara hucre boyu (ada birlestirme planlamasi) */
 #define ECX (WX / EC)
 #define ECZ (WZ / EC)
@@ -6368,40 +6404,19 @@ static void eon_update(float dt) {
     }
 }
 
-static void reborn_world(void) { /* DUNYA CEKIRDEGI karanlik dunya portalina atildi: aydinlik dunya dogar */
-    fall_land_all();
-    reborn = 1; devil_form = 0; eon.phase = 0;
-    gen_world((u32)time(NULL) * 2654435761u + seed + 7u);
-    int x = WX / 2, z = WZ / 2;
-    while (topy[x + WX * z] < SEA && x < WX - 8) x++;
-    wspawnx = x + .5f; wspawnz = z + .5f; wspawny = topy[x + WX * z] + 1;
-    gen_structures();
-    cave.on = 0; /* karanlik dunya artik yok: magara kapisi da yok */
-    for (int i = 0; i < MAXCHEST; i++) if (chests[i].used && chests[i].dim == 0) chests[i].used = 0;
-    for (int zz = 0; zz < WZ; zz++) for (int xx = 0; xx < WX; xx++) update_top(xx, zz);
-    wspawny = topy[x + WX * z] + 1;
-    reset_entities(); rebuild_all(); sim_rescan();
-    pl.x = wspawnx; pl.y = wspawny; pl.z = wspawnz;
-    while (pl.y < WY && box_hit(pl.x, pl.y, pl.z, 0.3f, 1.8f)) pl.y = floorf(pl.y) + 1.0f;
-    spawnx = pl.x; spawny = pl.y; spawnz = pl.z; bedSet = 0;
-    pl.vx = pl.vy = pl.vz = 0; pl.ground = 0; pitch = 0; yaw = PI;
-    hp = 20; airt = 10; state = ST_PLAY; flying = 0; food = 20; sat = 5; exh = 0; starveT = 0; eatT = 0;
-    dayT = 0.25f; dayf = 1.0f;
-    memset(&fin, 0, sizeof(fin)); fin.flash = 1.0f; fin.shake = 0.6f;
-    int placed = 0; /* yeni dunyaya hayvanlar */
-    for (int tries = 0; tries < 400 && placed < 10; tries++) {
-        int range = tries < 200 ? 18 : 40;
-        int px = (int)(wspawnx + rndf() * range * 2 - range), pz = (int)(wspawnz + rndf() * range * 2 - range);
-        if (px < 2 || pz < 2 || px >= WX - 2 || pz >= WZ - 2) continue;
-        int y = topy[px + WX * pz];
-        if (y < SEA || gb(px, y, pz) != GRASS || solid_b(gb(px, y + 1, pz)) || solid_b(gb(px, y + 2, pz))) continue;
-        spawn_mob(placed < 6 ? MOB_SHEEP : MOB_PIG, px + .5f, y + 1, pz + .5f);
-        placed++;
-    }
-    fade_in = 1.0f; portal_latch = 1; portal_t = 0; zp_latch = 1; zp_t = 0;
+static void reborn_world(void) { /* DUNYA CEKIRDEGI karanlik dunya portalina atildi: portal patlar, karanlik dunya yok olur, yerine aydinlik dunya gelir */
+    /* yeryuzu OLDUGU GIBI kalir; portal ayni yerde durur. Yalnizca worlds[1] (karanlik dunya / VOID) aydinlik dunya ile degisir. */
+    boss.on = 0; boss.dead = 0; devil_form = 0; eon.phase = 0;
+    memset(&dev, 0, sizeof(dev)); fin.stage = 0; fin.t = 0; fin.fallT = 0; fin.softland = 0; fin.cd = 0;
+    for (int i = 0; i < MAXCHEST; i++) if (chests[i].used && chests[i].dim == 1) chests[i].used = 0; /* karanlik dunyanin sandiklari da gider */
+    gen_light();
+    reborn = 1;
+    gold_pop = GOLD_POP_T;
+    for (int i = 0; i < 70; i++) spawn_particles(cave.x - 2 + rnd() % 5, cave.y + rnd() % 6, cave.z - 3 + rnd() % 8, (rnd() & 1) ? GOLDB : GLOW); /* patlama kivilcimlari */
+    fin.flash = 1.0f; fin.shake = 1.0f;
     mus_tgt = 0; mus_it = 0;
-    snd(SN_BOOM, 1.0f, 0.9f); snd(SN_PORTAL, 1.0f, 1.5f);
-    sayw("DUNYA CEKIRDEGI AYDINLIK DUNYAYA DONUSTU!");
+    snd(SN_BOOM, 1.0f, 0.6f); snd(SN_BOOM, 1.0f, 1.0f); snd(SN_PORTAL, 1.0f, 1.6f); snd(SN_RUMBLE, 1.0f, 0.5f);
+    sayw("PORTAL PATLADI: AYDINLIK DUNYA DOGDU!");
 }
 static void gold_start(void) { /* DUNYA CEKIRDEGI karanlik dunya portalina atildi: portal sararmaya baslar */
     gold_on = 1; gold_t = 0;
@@ -6414,6 +6429,15 @@ static void finale_update(float dt) {
     if (fin.cd > 0 && fin.cd < 90.0f) fin.cd -= dt;
     if (fin.glitch > 0) fin.glitch -= dt;
     fin.shake = fmaxf(0, fin.shake - dt * 0.8f);
+    if (gold_pop > 0) { /* patlama efekti: portal agzindan sari kivilcimlar saclir */
+        float before = gold_pop;
+        gold_pop -= dt;
+        if (!cur_dim && cave.on && (int)(gold_pop / 0.06f) != (int)(before / 0.06f)) {
+            spawn_particles(cave.x - 1 + rnd() % 3, cave.y + rnd() % 5, cave.z + 1 + rnd() % 3, (rnd() & 1) ? GOLDB : GLOW);
+            spawn_particles(cave.x - 3 + rnd() % 7, cave.y + rnd() % 3, cave.z + 2 + rnd() % 5, GOLDB);
+        }
+        if (gold_pop < 0) gold_pop = 0;
+    }
     if (gold_on) { /* portal sararir, titresim artar; sure dolunca aydinlik dunya dogar */
         gold_t += dt;
         float gk = clampf(gold_t / GOLD_T, 0, 1);
@@ -6546,7 +6570,7 @@ static void update_items(float dt) {
                 continue;
             }
         }
-        if (it->id == EARTHCORE && !cur_dim && void_done && !reborn && !gold_on && cave.on && cave.state == 2) { /* yeryuzundeki KARANLIK DUNYA PORTALINA (kapinin icine) atildi */
+        if (it->id == EARTHCORE && !cur_dim && !reborn && !gold_on && cave.on && cave.state == 2) { /* Kara Seytan yenilmemis olsa bile calisir */ /* yeryuzundeki KARANLIK DUNYA PORTALINA (kapinin icine) atildi */
             float px = it->e.x - (cave.x + .5f), pz = it->e.z - cave.z;
             if (fabsf(px) < 2.0f && pz < -1.0f && pz > -4.0f && it->e.y > cave.y - 1.0f && it->e.y < cave.y + 5.0f) {
                 if (--it->n <= 0) it->alive = 0;
@@ -6568,7 +6592,7 @@ static void update_items(float dt) {
 }
 
 static void update_time(float dt) {
-    if (reborn && !cur_dim) { dayT = 0.25f; dayf = 1.0f; return; } /* aydinlik dunya: hep gunduz */
+    if (LIGHTW) { dayf = 1.0f; return; } /* aydinlik dunya: hep gunduz (yeryuzunun saati bu sirada durur) */
     if (timeMode == 0) dayT += dt / 600.0f;
     else dayT = timeMode == 1 ? 0.25f : 0.75f;
     if (dayT >= 1) dayT -= 1;
@@ -6615,7 +6639,7 @@ static void box(float cx, float cy, float cz, float hx, float hy, float hz, floa
     }
     static const int T[6] = {0, 1, 2, 0, 2, 3};
     int k = 0;
-    if (cur_dim) { r = (int)(r * (DIM_R + 0.12f)); g = (int)(g * (DIM_G + 0.12f)); b = (int)(b * (DIM_B + 0.15f)); }
+    if (DARKDIM) { r = (int)(r * (DIM_R + 0.12f)); g = (int)(g * (DIM_G + 0.12f)); b = (int)(b * (DIM_B + 0.15f)); }
     for (int f = 0; f < 6; f++) {
         u8 col[3] = {(u8)r, (u8)g, (u8)b};
         u32 cc = mk(col, BSH[f], box_alpha);
@@ -7300,7 +7324,7 @@ static void draw_cave(void) {
     float dx = pl.x - cx, dz = pl.z - F;
     if (dx * dx + dz * dz > (cam.far + 8) * (cam.far + 8)) return;
     int dk = cur_dim, opening = !dk && cave.state == 1, closed = !dk && cave.state == 0;
-    float gk = (!dk && gold_on) ? clampf(gold_t / 1.4f, 0, 1) : 0; /* portalin sararma orani */
+    float gk = reborn ? 1.0f : ((!dk && gold_on) ? clampf(gold_t / 1.4f, 0, 1) : 0); /* portalin sararma orani (aydinlik dunya dogduktan sonra hep sari) */
     baton = 1;
     /* kara portal: sis uygulanmaz ki tam siyah gorunsun */
     if (dk || cave.state) {
@@ -7319,6 +7343,14 @@ static void draw_cave(void) {
             int c = (int)(40 + 110 * (1.2f - rr));
             ribbon(x, y, x - sinf(a) * 0.22f, y + cosf(a) * 0.38f, pz + 0.03f, 0.07f,
                    RGBA((int)lerp(c * 2 / 3, 255, gk), (int)lerp(c / 8, 215, gk), (int)lerp(c, 70, gk), 255));
+        }
+        if (!dk && gold_pop > 0) { /* portal patladi: kapinin onunde genisleyen sari sok dalgasi */
+            float u = 1.0f - gold_pop / GOLD_POP_T, rad = 0.8f + u * 9.0f, br = 1.0f - u;
+            for (int i = 0; i < 28; i++) {
+                float a0 = i * (2 * PI / 28), a1 = (i + 1) * (2 * PI / 28);
+                ribbon(cx + cosf(a0) * rad, fy + 2.45f + sinf(a0) * rad, cx + cosf(a1) * rad, fy + 2.45f + sinf(a1) * rad, F + 1.2f, 0.35f * (1.0f - 0.6f * u),
+                       RGBA((int)(255 * br), (int)(215 * br), (int)(70 * br), 255));
+            }
         }
         for (int side = -1; side <= 1; side += 2)
             for (int i = 0; i < 20; i++)
@@ -7541,7 +7573,7 @@ static void draw_hand(void) {
         sceGumPerspective(60.0f, 16.0f / 9.0f, 0.1f, 20.0f);
         sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity();
         sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
-        int l = cur_dim ? (hid == GLOW ? 255 : 150) : (int)(255 * (0.55f + 0.45f * dayf));
+        int l = DARKDIM ? (hid == GLOW ? 255 : 150) : (int)(255 * (0.55f + 0.45f * dayf));
         if (hid) {
             ScePspFVector3 p = {0.62f + bx * 0.025f - sw * 0.28f, -0.40f - by * 0.025f - eq * 0.6f + sw * 0.08f, -1.15f - sw * 0.2f};
             sceGumTranslate(&p);
@@ -7647,7 +7679,7 @@ static void draw_hud(float fps) {
     snprintf(b, sizeof(b), "X%d Y%d Z%d  %02d:%02d  FPS %d", (int)pl.x, (int)pl.y, (int)pl.z, hh, mm, (int)(fps + 0.5f));
     ptext(4, 4, 1, 0xFFFFFFFF, b);
     ptext(4, 12, 1, 0xFFAAFFAA, mode == 0 ? (flying ? "YARATICI - UCUYOR" : "YARATICI") : (flying ? "HAYATTA KALMA - UCUYOR" : "HAYATTA KALMA"));
-    if (cur_dim) ptext(4, 28, 1, cur_dim == 2 ? 0xFF3366FF : (cur_dim == 3 ? 0xFFFF66CC : 0xFFDD77BB), cur_dim == 2 ? "ZIGHER BOYUTU" : (cur_dim == 3 ? "VOID" : "KARANLIK DUNYA"));
+    if (cur_dim) ptext(4, 28, 1, cur_dim == 2 ? 0xFF3366FF : (cur_dim == 3 ? 0xFFFF66CC : (LIGHTW ? 0xFF40DDFF : 0xFFDD77BB)), cur_dim == 2 ? "ZIGHER BOYUTU" : (cur_dim == 3 ? "VOID" : (LIGHTW ? "AYDINLIK DUNYA" : "KARANLIK DUNYA")));
     if (showInfo) {
         int loaded = 0;
         for (int i = 0; i < NSEC; i++) loaded += sec[i].mem != NULL;
@@ -8051,7 +8083,7 @@ static void frame(float dt, float fps) {
     for (int i = 0; i < 3; i++) sk[i] = (u8)lerp(nc[i], dc[i], dayf);
     u32 skyc = RGBA(sk[0], sk[1], sk[2], 255);
     if (headW) skyc = RGBA(20, 60, 160, 255);
-    if (cur_dim) skyc = cur_dim == 2 ? RGBA(46, 6, 6, 255) : (cur_dim == 3 ? void_sky() : RGBA((int)(30 * boss.light), (int)(9 * boss.light), (int)(5 * boss.light), 255));
+    if (DARKDIM) skyc = cur_dim == 2 ? RGBA(46, 6, 6, 255) : (cur_dim == 3 ? void_sky() : RGBA((int)(30 * boss.light), (int)(9 * boss.light), (int)(5 * boss.light), 255));
     sceGuStart(GU_DIRECT, list);
     sceGuDisable(GU_TEXTURE_2D); setup_tex();
     sceGuDisable(GU_CULL_FACE);
@@ -8063,7 +8095,7 @@ static void frame(float dt, float fps) {
     sceGuEnable(GU_BLEND);
     float fovy = 70.0f + fovAdd;
     float fogfar = headW ? 18.0f : rdist * CS - 4.0f, fognear = fogfar * 0.55f;
-    if (cur_dim) { /* zifiri karanlik: yalnizca yakin cevre secilir; elde parlaktas isik verir */
+    if (DARKDIM) { /* zifiri karanlik: yalnizca yakin cevre secilir; elde parlaktas isik verir */
         int lamp = inv[hot].id == GLOW;
         fogfar = lamp ? 24.0f : 11.0f; fognear = lamp ? 5.0f : 1.5f;
         if (cur_dim == 2) { fogfar = 44.0f; fognear = 14.0f; } /* Zigher: magma isigi ile daha genis gorus */
@@ -8073,8 +8105,8 @@ static void frame(float dt, float fps) {
         }
     }
     cam_update(fovy, fogfar);
-    if (!headW && !cur_dim) { /* gunes, ay, yildizlar: bakis yonune gore */
-        float a = dayT * 2 * PI;
+    if (!headW && !DARKDIM) { /* gunes, ay, yildizlar: bakis yonune gore */
+        float a = (LIGHTW ? 0.25f : dayT) * 2 * PI; /* aydinlik dunyada gunes hep tepede */
         for (int i = 0; i < 90 && dayf < 0.9f; i++) {
             float th = hf(i, 1, 1) * 2 * PI, el = 0.08f + hf(i, 2, 2) * 1.4f;
             sky_dot(cosf(th) * cosf(el), sinf(el), sinf(th) * cosf(el), 1, RGBA(255, 255, 255, (int)((1 - dayf) * 255)));
@@ -8115,7 +8147,7 @@ static void frame(float dt, float fps) {
     sceGuEnable(GU_TEXTURE_2D);
     draw_terrain();
     sceGuDisable(GU_TEXTURE_2D);
-    if (!headW && !cur_dim) { cam.far = 220.0f; sceGuDisable(GU_FOG); draw_clouds(); sceGuEnable(GU_FOG); cam.far = fogfar; }
+    if (!headW && !DARKDIM) { cam.far = 220.0f; sceGuDisable(GU_FOG); draw_clouds(); sceGuEnable(GU_FOG); cam.far = fogfar; }
     draw_cave();
     draw_fallers();
     draw_mobs();
