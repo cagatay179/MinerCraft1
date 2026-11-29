@@ -61,7 +61,7 @@
  *   hedef halkasi seni GECIKMELI takip eder, kosarak kacabilirsin; yere inen el adayi parcalar ve 3 sn yerde yatar.
  *   Yerde yatan ele R ile vur (avucundaki parlayan nokta zayif nokta; TNT de ise yarar): ekranin ustunde CAN BARI vardir.
  *   Eller havadayken de vurulabilir ama yarim hasar verir. Can bitince Seytan yenilir: UCMA GUCU kazanirsin ve VOID'de kalirsin (yeryuzune donus yok).
- *   GORUNUM: Seytan kapkara; yalnizca kocaman acik agiz, iki kucucuk goz ve bir cift el.
+ *   GORUNUM: Seytan kapkara, MUTSUZ (sarkik) kocaman acik agiz ve buyuk cene, iki kucucuk goz ve bir cift el.
  *   KAFA SALDIRISI (uyari yazisi yok): kafa sarj olur (enerji toplar, gozler yanip soner), sonra ANI ve cok hizli sana
  *   dogru firlar. Yaklasirken R basili tutup nisan alirsan kafa geri sarsilir ve 2 sn sersemler: vurma firsati.
  *   Savusturamazsan seni AGZINDA TUTAR: hareket edemezsin, yavas yavas sindirilir ve canin gider (sindirim zamanla hizlanir).
@@ -5836,7 +5836,7 @@ static int devil_ray(float reach, float *dist, int *which) {
     if (cur_dim != 3 || !dev.on || dev.dead || dev.rise < 1.0f) return 0;
     if (dev.hs == HS_GRAB) { *which = 2; *dist = 0.5f; return 1; } /* agizdayken her R vurusu sayilir */
     static const float lo[3] = {-7.5f, -3.0f, -18.0f}, hi[3] = {7.5f, 2.7f, 22.5f};
-    static const float hlo[3] = {-14.0f, -20.0f, -11.0f}, hhi[3] = {14.0f, 19.0f, HEAD_FRONT + 0.5f};
+    static const float hlo[3] = {-15.0f, -47.0f, -11.0f}, hhi[3] = {14.0f, 19.0f, HEAD_FRONT + 3.5f};
     int best = 0; float bt = reach, t;
     for (int h = 0; h < 2; h++)
         if (devil_box_ray(dev.h[h][0], dev.h[h][1], dev.h[h][2], dev.yaw, lo, hi, bt, &t)) { bt = t; best = 1; *which = h; }
@@ -6594,11 +6594,12 @@ static void dwp(float yw, float ox, float oy, float oz, float lx, float ly, floa
 #define DEV_EYE_X 9.0f
 #define DEV_EYE_Y 2.4f
 #define DEV_EYE_Z 9.3f
-/* agiz acikligina (jo) ve yerel yukseklige (yy) gore agzin yari genisligi: asagi dogru V seklinde daralir */
-static float devil_mouth_hw(float yy, float jo) {
-    float t = clampf((jo - 0.8f - yy) / 16.0f, 0, 1);
-    return 11.8f - 9.3f * t;
-}
+/* MUTSUZ agiz: ust kenar kemer seklinde, kose asagi sarkik. (x yerel yatay konum) */
+static float devil_lip_top(float x) { float u = x / 12.0f; return -1.0f - 8.0f * u * u; }
+static float devil_lip_bot(float x, float jo) { float u = x / 12.0f; return -13.0f - 12.0f * u * u + jo; }
+static float devil_chin_bot(float x, float jo) { float u = x / 14.0f; if (u > 1) u = 1; return -46.0f + 5.0f * u * u * u * u + jo; } /* dev, kalin, kare cene */
+/* yerel yukseklikte (yy) agzin yari genisligi (asit / kabarciklar icin) */
+static float devil_mouth_hw(float yy, float jo) { (void)jo; return 12.0f * sqrtf(clampf((-1.0f - yy) / 8.0f, 0, 1)); }
 static void devil_eye_col(int *r, int *g, int *b) {
     float pulse = 0.5f + 0.5f * sinf(gt * 3.0f);
     *r = 235; *g = 230; *b = 225;                                                              /* normal: soluk beyaz */
@@ -6626,7 +6627,10 @@ static void draw_devil_head(void) {
     /* kafatasi: duz tepeli kapkara blok */
     DP(0, 6.5f, -1, 13, 6.5f, 10, bk, 0, 0);
     /* yanaklar */
-    for (int s = -1; s <= 1; s += 2) DP(s * 13.4f, -2.4f, 1.5f, 1.9f, 3.4f, 8.5f, bk, 0, 0);
+    for (int s = -1; s <= 1; s += 2) { /* yan duvarlar: agzin sarkik koselerini ve buyuk cenenin yanlarini kapatir */
+        float yb = devil_chin_bot(14.0f, jo);
+        DP(s * 13.6f, (0.5f + yb) * 0.5f, 3.5f, 1.5f, (0.5f - yb) * 0.5f, 5.5f, bk, 0, 0);
+    }
     /* boynuzlar: sagdaki uzun ve kivrik, soldaki kisa */
     DP(14.6f, 8.6f, -1, 1.9f, 2.6f, 1.9f, bk, 0, 0);
     DP(16.3f, 12.6f, -1.5f, 1.5f, 2.4f, 1.5f, bk, 0, 0);
@@ -6634,18 +6638,14 @@ static void draw_devil_head(void) {
     DP(19.6f, 19.8f, -2.5f, 0.6f, 1.7f, 0.6f, bk, 0, 0);
     DP(-14.5f, 8.4f, -1, 1.8f, 2.2f, 1.8f, bk, 0, 0);
     DP(-15.9f, 11.5f, -1.5f, 1.3f, 1.7f, 1.3f, bk, 0, 0);
-    /* agiz ici: V seklinde beyaz zemin (cene kutularinin altina uzanir) */
-    for (int i = 0; i < 12; i++) {
-        float t = i / 11.0f;
-        DP(0, -0.8f - 16.0f * t + jo, -2, 11.8f - 9.3f * t + 0.6f, 1.1f, 0.5f, wr, wg, wb);
+    /* mutsuz agiz: kemer seklindeki beyaz ic; ustte ince dudak, altta kocaman cene (hepsi kapkara) */
+    for (int i = 0; i < 13; i++) {
+        float x = -12.0f + 2.0f * i;
+        float yt = devil_lip_top(x), yb = devil_lip_bot(x, jo), yc = devil_chin_bot(x, jo);
+        DP(x, (yt + yb) * 0.5f, -2, 1.15f, (yt - yb) * 0.5f, 0.5f, wr, wg, wb);        /* beyaz ic */
+        DP(x, (0.5f + yt) * 0.5f, 3.5f, 1.15f, (0.5f - yt) * 0.5f + 0.1f, 5.5f, bk, 0, 0); /* ust dudak */
+        DP(x, (yb + 0.3f + yc) * 0.5f, 5.0f, 1.15f, (yb + 0.3f - yc) * 0.5f, 8.0f, bk, 0, 0); /* DEV cene: one dogru belirgin sekilde cikik */
     }
-    /* cene: agzi cevreleyen kalin kara V; agiz actikca asagi iner */
-    for (int s = -1; s <= 1; s += 2)
-        for (int i = 0; i < 12; i++) {
-            float t = i / 11.0f;
-            DP(s * (11.8f - 9.3f * t + 1.2f), -0.8f - 16.0f * t + jo, 3.5f, 1.2f, 1.1f, 5.5f, bk, 0, 0);
-        }
-    DP(0, -16.6f + jo, 3.5f, 3.4f, 1.2f, 5.5f, bk, 0, 0);
     /* iki kucucuk, korkunc goz (ince kara gozbebegi cizgisiyle) */
     for (int s = -1; s <= 1; s += 2) {
         DP(s * DEV_EYE_X, DEV_EYE_Y, DEV_EYE_Z, 0.9f, 0.4f, 0.15f, er, eg, eb);
@@ -6715,12 +6715,12 @@ static void draw_devil_fx(void) {
     /* 6) agizda: sindirim asidi ve kabarciklar (V seklindeki agizin genisligine gore kirpilir) */
     if (dev.hs == HS_GRAB) {
         float lvl = clampf(dev.gtm / GRAB_DIGEST_T, 0, 1), jo = (1.0f - devil_open()) * 8.0f;
-        float ay = -14.8f + jo + 6.0f * sm(lvl), aw = fmaxf(1.5f, devil_mouth_hw(ay, jo) - 0.3f);
+        float ay = -12.5f + jo + 6.0f * sm(lvl), aw = fmaxf(1.5f, devil_mouth_hw(ay, jo) - 0.5f);
         box_alpha = 110;
         dpart(ox, oy, oz, yw, 0, ay, 3.5f, aw, 0.12f, 5.2f, 90, 190, 70, 1);
         for (int i = 0; i < 10; i++) {
             float p = fmodf(gt * 0.5f + i * 0.1f, 1.0f), sz = 0.3f + 0.3f * sinf(i * 2.7f + 1.0f);
-            float by = -14.0f + jo + p * 10.0f, bw = fmaxf(1.0f, devil_mouth_hw(by, jo) - 0.8f);
+            float by = -12.5f + jo + p * 9.0f, bw = fmaxf(1.0f, devil_mouth_hw(by, jo) - 1.0f);
             box_alpha = (int)(150 * (1.0f - p));
             dpart(ox, oy, oz, yw, sinf(i * 5.3f) * bw * 0.9f, by, 1.0f + (0.5f + 0.5f * sinf(i * 3.1f)) * 7.0f, fabsf(sz), fabsf(sz), fabsf(sz), 150, 230, 90, 1);
         }
@@ -6755,7 +6755,7 @@ static void draw_devil(void) {
     float sfar = cam.far; cam.far = 260.0f;  /* Seytan uzaktan da cizilsin */
     sceGuDisable(GU_FOG);
     baton = 1;
-    if (in_view(dev.hx, dev.hy, dev.hz, 45.0f)) draw_devil_head();
+    if (in_view(dev.hx, dev.hy, dev.hz, 58.0f)) draw_devil_head();
     for (int h = 0; h < 2; h++)
         if (in_view(dev.h[h][0], dev.h[h][1], dev.h[h][2], 28.0f)) draw_devil_hand(h);
     if (dev.atk == 1 || dev.atk == 2) { /* yerdeki kirmizi halka: el nereye inecek */
