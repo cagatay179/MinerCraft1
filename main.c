@@ -2256,7 +2256,7 @@ static u32 __attribute__((aligned(16))) icons[ICW * ICH];
 static u32 texwork[ICW * ICH];
 static u32 atlas_lin[ATW * ATH];
 _Static_assert(NB <= 128, "ikon atlasi 128 kimlik alir");
-_Static_assert(NB == 125, "kayit dosyalari bu kimliklere bagli");
+_Static_assert(NB == 126, "kayit dosyalari bu kimliklere bagli (EARTHCORE sona eklendi, eski kimlikler degismedi)");
 
 static u32 tile_at(int t, float u, float v) {
     int x = (int)(u * 16.0f), y = (int)(v * 16.0f);
