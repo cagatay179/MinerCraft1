@@ -5863,8 +5863,12 @@ static void dem_lunge(float dt) { /* kafa saldirisi: yemeden vurursan geri duser
         dem.jaw = 0; dem.vul = 1;
         pl.x = dem.x + dem.hox; pl.y = dem.by + 7.0f + dem.hoy - 3.0f; pl.z = dem.z + dem.hoz + 0.5f;
         pl.vx = pl.vy = pl.vz = 0;
-        dem.trav += dt;
-        if (dem.trav >= 0.8f) { dem.trav -= 0.8f; hurt(dem.phase2 ? 3.0f : 2.0f); } /* icerde yavasca hasar */
+        if (mode != 0 && state != ST_DEAD) { /* agzinin icinde oldugun surece AZAR AZAR ama SUREKLI hasar (dokunulmazlik suresini atlar) */
+            hp -= (dem.phase2 ? 2.4f : 1.6f) * dt;
+            dem.trav += dt;
+            if (dem.trav >= 0.5f) { dem.trav -= 0.5f; snd(SN_HURT, 0.6f, 0.8f); }
+            if (hp <= 0) { hp = 0; state = ST_DEAD; }
+        }
     } else { /* 2: geri doner (yuttu / iskaladi); 3: vuruldu, geri duser (kisa sure savunmasiz) */
         float u = ease(dem.at / (dem.sub == 3 ? 1.6f : 1.5f));
         dem.hox = lerp(dem.ho0[0], 0, u); dem.hoy = lerp(dem.ho0[1], 0, u); dem.hoz = lerp(dem.ho0[2], 0, u);
