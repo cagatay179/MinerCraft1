@@ -60,16 +60,17 @@
  *   VOID'de kisa bir sure sonra KARA SEYTAN (yalnizca dev bir kafa ve iki el) yukselir. Elleri sana YAVASCA uzanir:
  *   hedef halkasi seni GECIKMELI takip eder, kosarak kacabilirsin; yere inen el adayi parcalar ve 3 sn yerde yatar.
  *   Yerde yatan ele R ile vur (avucundaki parlayan nokta zayif nokta; TNT de ise yarar): ekranin ustunde CAN BARI vardir.
- *   Eller havadayken de vurulabilir ama yarim hasar verir. Can bitince Seytan yenilir: UCMA GUCU ve DUNYA CEKIRDEGI (odul esyasi) kazanirsin; VOID'de kalirsin (asagi atlarsan yeryuzune donersin).
+ *   Eller havadayken de vurulabilir ama yarim hasar verir. Can bitince Seytan yenilir: UCMA GUCU ve DUNYA CEKIRDEGI (odul esyasi) kazanirsin; VOID'de kalirsin (asagi atlarsan OLURSUN, asagiya bak).
  *   GORUNUM: Seytan kapkara, MUTSUZ (sarkik) kocaman acik agiz ve buyuk cene, iki kucucuk goz ve bir cift el.
  *   KAFA SALDIRISI (uyari yazisi yok): kafa sarj olur (enerji toplar, gozler yanip soner), sonra ANI ve cok hizli sana
  *   dogru firlar. Yaklasirken R basili tutup nisan alirsan kafa geri sarsilir ve 2 sn sersemler: vurma firsati.
  *   Savusturamazsan seni AGZINDA TUTAR: hareket edemezsin, yavas yavas sindirilir ve canin gider (sindirim zamanla hizlanir).
  *   Agizdayken R ile yeterince (6 vurus) vurursan seni tukurur ve kafa sersemler; yetmezse sindirilirsin.
  *   (Yaratici modda olunmez, ~9 sn sonra birakir.)
- *   VOID'de asagi atlarsan (ada kenarindan dusersen ya da ucarken dibe inersen) OLMEZSIN: dogrudan yeryuzune (normal
- *   dunyaya) donersin ve magara kapisinin onunda dogarsin. Karanlik dunya yikilirken dibe dustugunde 2 saniye sonra
- *   VOID'e isinlanirsin.
+ *   Kara Seytan YENILMEDEN VOID'de asagi atlarsan (ada kenarindan dusersen ya da ucarken dibe inersen) OLMEZSIN: dogrudan
+ *   yeryuzune donersin ve magara kapisinin onunda dogarsin. Kara Seytan YENILDIKTEN SONRA asagi atlarsan (YARATICI MODDA
+ *   BILE) OLURSUN: ekranda OLDUN! cikar, X ile YERYUZUNDE yeniden dogarsin (yatak varsa yatakta, yoksa dogma noktasinda);
+ *   envanter ve DUNYA CEKIRDEGI cebinde kalir. Karanlik dunya yikilirken dibe dustugunde 2 saniye sonra VOID'e isinlanirsin.
  *
  * SON: YILLAR AKAR, CEKIRDEK CURUR, KARA SEYTAN OLURSUN (OYUN BITER) YA DA AYDINLIK DUNYA
  *   Kara Seytan yenilince DUNYA CEKIRDEGI cebindeyken 20 sn beklersen zaman hizlanir; ekranda yil sayaci 10000'e akar:
@@ -78,9 +79,10 @@
  *   Sonra DUNYA CEKIRDEGI senden cikar, ortada havada asili kalir ve CURUR (yesil -> kahverengi -> gri). Kuruyunca
  *   cekirdek sarj olur, ondan bir ISIN cikip sana carpar, KARA SEYTAN'a donusursun ve OYUN BITER (X: ana menu).
  *   Cekirdek senden ayrildiktan sonra artik kacis yoktur; kacmak icin ondan ONCE (bekleme ya da yillar akarken)
- *   VOID'de asagi atla: dogrudan yeryuzune donersin, cekirdek cebinde kalir.
- *   Yeryuzunde cekirdegi KARANLIK DUNYA PORTALINA (magara kapisinin icine) atarsan (SELECT + KARE ile esyayi at) cekirdek
- *   AYDINLIK DUNYAYA donusur: yeni, hep gunduz bir dunya dogar. Zaman akarken oyun kaydedilemez.
+ *   VOID'de asagi atla (olursun, yeryuzunde yeniden dogarsin), cekirdek cebinde kalir.
+ *   Yeryuzunde (yeniden dogduktan sonra kapinin onune gidip) cekirdegi KARANLIK DUNYA PORTALINA (magara kapisinin icine)
+ *   atarsan (SELECT + KARE ile esyayi at) portalin rengi SARIYA doner (~4 sn parlar ve titrer), sonra karanlik dunya
+ *   AYDINLIK DUNYAYA donusur: yeni, hep gunduz bir dunya dogar. Zaman akarken ve portal sararirken oyun kaydedilemez.
  *
  * ZIGHER BOYUTU
  *   Obsidyenden en az 2 genis x 3 yuksek (cerceve 4x5) bir portal cercevesi yap, icini cakmakla
@@ -3194,6 +3196,10 @@ static float end_t;        /* oyun sonu ekraninin sayaci */
 static int devil_form;     /* isin carpti: Kara Seytan oldun (oyun biter) */
 static int reborn;         /* DUNYA CEKIRDEGI karanlik dunya portalina atildi: aydinlik dunya dogdu */
 static void finale_core(void);
+static int void_death;     /* VOID'de dibe dusup OLDUN (yaratici modda da): yeniden dogunca yeryuzune donersin */
+#define GOLD_T 4.2f        /* portalin sararip aydinlik dunyanin dogmasina kadar gecen sure */
+static int gold_on;        /* DUNYA CEKIRDEGI karanlik dunya portalina atildi: portal sararir, sonra aydinlik dunya dogar */
+static float gold_t;
 static void devil_start(int resumed);
 static void devil_hit(int h, float dmg);
 static int devil_ray(float reach, float *dist, int *which);
@@ -4328,6 +4334,7 @@ static void update_zportal(float dt) {
     }
 }
 static void travel(void) {
+    if (gold_on) { portal_latch = 1; portal_t = 0; return; } /* portal sararirken gecilmez */
     if (!cur_dim && void_done) { sayw(count_item(EARTHCORE) ? "CEKIRDEGI PORTALA AT!" : "KARANLIK DUNYA YOK OLDU..."); portal_latch = 1; portal_t = 0; return; }
     change_dim(!cur_dim);
     pl.x = cave.x + 0.5f; pl.y = (float)cave.y; pl.z = cave.z + 2.5f;
@@ -4350,6 +4357,14 @@ static void void_exit(void) {
     mus_tgt = 0; mus_it = 0;
     snd(SN_PORTAL, 1.0f, 0.7f);
     sayw(count_item(EARTHCORE) ? "YERYUZUNE DONDUN: CEKIRDEGI PORTALA AT" : "YERYUZUNE DONDUN");
+}
+/* Kara Seytan yenildikten sonra VOID'de asagi atladin: yaratici modda bile OLURSUN (hurt() yaratici modda hasar saymaz, o yuzden dogrudan oldurulur).
+ * X ile yeniden dogunca yeryuzune donersin (respawn); envanter ve DUNYA CEKIRDEGI cebinde kalir. */
+static void void_kill(void) {
+    void_death = 1; hp = 0; state = ST_DEAD; flying = 0; sprint = 0; inv_t = 0;
+    pl.vx = pl.vy = pl.vz = 0;
+    mus_tgt = 0; mus_it = 0;
+    snd(SN_HURT, 1.0f, 0.6f); snd(SN_RUMBLE, 1.0f, 0.5f);
 }
 #define GATE_T 4.5f
 static void gate_start(void) {
@@ -4395,13 +4410,15 @@ static void update_cave(float dt) {
 
 /* ---- oyuncu ---- */
 static void respawn(void) {
-    if (cur_dim == 3 && devil_beaten) { /* Kara Seytan yenildi: yeryuzune donus yok, VOID'in orta adasinda dogarsin */
+    int from_void = void_death; void_death = 0; /* VOID'de dibe dusup oldun: yeryuzunde dogarsin */
+    if (cur_dim == 3 && devil_beaten && !from_void) { /* Kara Seytan yenildi: yeryuzune donus yok, VOID'in orta adasinda dogarsin */
         pl.x = VOID_X + 0.5f; pl.y = VOID_Y + 1.0f; pl.z = VOID_Z + 0.5f; pl.vx = pl.vy = pl.vz = 0;
         spawnx = pl.x; spawny = pl.y; spawnz = pl.z;
         hp = 20; airt = 10; state = ST_PLAY; flying = 0; food = 20; sat = 5; exh = 0; starveT = 0; eatT = 0;
         return;
     }
     if (cur_dim) change_dim(0);
+    if (from_void) { memset(&eon, 0, sizeof(eon)); fin.shake = 0; fin.flash = 0; mus_tgt = 0; mus_it = 0; fade_in = 1.0f; portal_latch = 1; portal_t = 0; }
     float x = wspawnx, y = wspawny, z = wspawnz;
     if (bedSet) {
         if (is_bed(gb(bedX, bedY, bedZ))) { x = bedX + .5f; y = bedY + BED_H; z = bedZ + .5f; }
@@ -4433,7 +4450,7 @@ static void new_game(u32 sd) {
     told_cave = told_ruin = portal_latch = 0; portal_t = fade_in = 0; inv_t = 0;
     zp_t = 0; zp_latch = 0; zov_on = 0;
     memset(&fin, 0, sizeof(fin)); memset(&dev, 0, sizeof(dev)); void_done = 0; void_t = 0; can_fly = 0; devil_beaten = 0;
-    memset(&eon, 0, sizeof(eon)); devil_form = 0; reborn = 0;
+    memset(&eon, 0, sizeof(eon)); devil_form = 0; reborn = 0; void_death = 0; gold_on = 0; gold_t = 0;
     bedSet = 0;
     if (mode == 0) starter_kit(); else memset(inv, 0, sizeof(inv));
     respawn();
@@ -4559,7 +4576,7 @@ static int load_world(void) {
     int edim = ex.dim & 7;
     void_done = v5 && (ex.dim & 8) != 0;
     can_fly = v5 && (ex.dim & 16) != 0; devil_beaten = v5 && (ex.dim & 32) != 0;
-    devil_form = 0; reborn = v5 && (ex.dim & 128) != 0; memset(&eon, 0, sizeof(eon));
+    devil_form = 0; reborn = v5 && (ex.dim & 128) != 0; memset(&eon, 0, sizeof(eon)); void_death = 0; gold_on = 0; gold_t = 0;
     memset(&fin, 0, sizeof(fin)); memset(&dev, 0, sizeof(dev)); void_t = 0;
     cur_dim = (v4 && cave.on && edim == 1 && !void_done) ? 1 : ((v5 && edim == 2) ? 2 : ((v5 && void_done && edim == 3) ? 3 : 0));
     zov_on = v5 && zs.zov_on && inb(zs.zov_x, zs.zov_y, zs.zov_z); zov_x = zs.zov_x; zov_y = zs.zov_y; zov_z = zs.zov_z;
@@ -5052,7 +5069,7 @@ static void update_player(float dt, const SceCtrlData *pad, u32 pr) {
     if (cur_dim == 3 && eon.phase >= 2 && pl.y < 6.0f) { pl.y = 6.0f; if (pl.vy < 0) pl.vy = 0; } /* cekirdek senden ayrildi: artik kacis yok */
     int bottom = pl.y < 0.5f && (cur_dim == 3 || (cur_dim == 1 && fin.stage == 2));
     if (pl.ground && !was && mode == 1 && !flying && !inw && !bottom && pl.impact < -13) hurt((-pl.impact - 13) * 0.7f);
-    if (bottom && cur_dim == 3) { void_exit(); return; } /* VOID'de asagi atladin: dogrudan yeryuzune donersin */
+    if (bottom && cur_dim == 3) { if (devil_beaten) void_kill(); else void_exit(); return; } /* Seytan yenilmediyse: yeryuzune donersin; yenildiyse OLURSUN (yaratici modda da) */
     if (pl.y < -20 && !(cur_dim == 1 && fin.stage == 2)) { pl.x = spawnx; pl.y = spawny; pl.z = spawnz; hurt(4); }
     if (inw && !wasInWater && pl.vy < -2.0f) snd(SN_SPLASH, 0.7f, 1.0f);
     wasInWater = inw;
@@ -6386,11 +6403,26 @@ static void reborn_world(void) { /* DUNYA CEKIRDEGI karanlik dunya portalina ati
     snd(SN_BOOM, 1.0f, 0.9f); snd(SN_PORTAL, 1.0f, 1.5f);
     sayw("DUNYA CEKIRDEGI AYDINLIK DUNYAYA DONUSTU!");
 }
+static void gold_start(void) { /* DUNYA CEKIRDEGI karanlik dunya portalina atildi: portal sararmaya baslar */
+    gold_on = 1; gold_t = 0;
+    fin.shake = fmaxf(fin.shake, 0.3f);
+    snd(SN_PORTAL, 1.0f, 1.9f); snd(SN_CHARGE, 0.9f, 1.0f); snd(SN_RUMBLE, 0.8f, 0.7f);
+    sayw("PORTAL SARARIYOR...");
+}
 static void finale_update(float dt) {
     if (fin.flash > 0) fin.flash -= dt * 0.8f;
     if (fin.cd > 0 && fin.cd < 90.0f) fin.cd -= dt;
     if (fin.glitch > 0) fin.glitch -= dt;
     fin.shake = fmaxf(0, fin.shake - dt * 0.8f);
+    if (gold_on) { /* portal sararir, titresim artar; sure dolunca aydinlik dunya dogar */
+        gold_t += dt;
+        float gk = clampf(gold_t / GOLD_T, 0, 1);
+        fin.shake = fmaxf(fin.shake, 0.12f + 0.4f * gk);
+        if (cave.on && (int)(gold_t / 0.35f) != (int)((gold_t - dt) / 0.35f))
+            spawn_particles(cave.x - 1 + rnd() % 3, cave.y + rnd() % 5, cave.z - 2, GOLDB);
+        if ((int)(gold_t / 1.1f) != (int)((gold_t - dt) / 1.1f)) snd(SN_RUMBLE, 0.7f, 0.6f + 0.8f * gk);
+        if (gold_t >= GOLD_T) { gold_on = 0; gold_t = 0; reborn_world(); return; }
+    }
     int in_dark = cur_dim == 1 && boss.on && boss.dead && !void_done;
     if (in_dark && fin.stage == 1) { /* bozuk portal: ara sira titrer ve parazit yapar */
         fin.rumbleT -= dt;
@@ -6514,12 +6546,12 @@ static void update_items(float dt) {
                 continue;
             }
         }
-        if (it->id == EARTHCORE && !cur_dim && void_done && !reborn && cave.on && cave.state == 2) { /* yeryuzundeki KARANLIK DUNYA PORTALINA (kapinin icine) atildi */
+        if (it->id == EARTHCORE && !cur_dim && void_done && !reborn && !gold_on && cave.on && cave.state == 2) { /* yeryuzundeki KARANLIK DUNYA PORTALINA (kapinin icine) atildi */
             float px = it->e.x - (cave.x + .5f), pz = it->e.z - cave.z;
             if (fabsf(px) < 2.0f && pz < -1.0f && pz > -4.0f && it->e.y > cave.y - 1.0f && it->e.y < cave.y + 5.0f) {
                 if (--it->n <= 0) it->alive = 0;
-                reborn_world();
-                break; /* dunya yeniden kuruldu: esya listesi artik gecersiz */
+                gold_start(); /* portal sararir; aydinlik dunya GOLD_T sn sonra finale_update'te dogar */
+                continue;
             }
         }
         if (it->age > it->delay) {
@@ -7268,6 +7300,7 @@ static void draw_cave(void) {
     float dx = pl.x - cx, dz = pl.z - F;
     if (dx * dx + dz * dz > (cam.far + 8) * (cam.far + 8)) return;
     int dk = cur_dim, opening = !dk && cave.state == 1, closed = !dk && cave.state == 0;
+    float gk = (!dk && gold_on) ? clampf(gold_t / 1.4f, 0, 1) : 0; /* portalin sararma orani */
     baton = 1;
     /* kara portal: sis uygulanmaz ki tam siyah gorunsun */
     if (dk || cave.state) {
@@ -7275,7 +7308,8 @@ static void draw_cave(void) {
         sceGuDisable(GU_FOG);
         for (int i = 0; i < 20; i++) {
             float w = capsule_w(i * 0.25f + 0.125f);
-            ribbon(cx - w, fy + i * 0.25f + 0.125f, cx + w, fy + i * 0.25f + 0.125f, pz, 0.26f, RGBA(0, 0, 0, 255));
+            int gf = (int)(gk * (190 + 50 * sinf(gt * 7 + i * 0.6f))); /* sari parlama (gk = 0 iken tam siyah) */
+            ribbon(cx - w, fy + i * 0.25f + 0.125f, cx + w, fy + i * 0.25f + 0.125f, pz, 0.26f, RGBA(gf, gf * 4 / 5, gf / 8, 255));
         }
         for (int i = 0; i < 34; i++) { /* yavasca donen mor kivilcimlar */
             float ph = i * 0.37f - gt * 0.22f;
@@ -7283,12 +7317,13 @@ static void draw_cave(void) {
             float a = i * 2.4f + gt * (0.5f + 0.5f / rr);
             float x = cx + cosf(a) * rr, y = fy + 2.45f + sinf(a) * rr * 1.75f;
             int c = (int)(40 + 110 * (1.2f - rr));
-            ribbon(x, y, x - sinf(a) * 0.22f, y + cosf(a) * 0.38f, pz + 0.03f, 0.07f, RGBA(c * 2 / 3, c / 8, c, 255));
+            ribbon(x, y, x - sinf(a) * 0.22f, y + cosf(a) * 0.38f, pz + 0.03f, 0.07f,
+                   RGBA((int)lerp(c * 2 / 3, 255, gk), (int)lerp(c / 8, 215, gk), (int)lerp(c, 70, gk), 255));
         }
         for (int side = -1; side <= 1; side += 2)
             for (int i = 0; i < 20; i++)
                 ribbon(cx + side * capsule_w(i * 0.25f + 0.001f), fy + i * 0.25f, cx + side * capsule_w(i * 0.25f + 0.249f), fy + i * 0.25f + 0.25f,
-                       pz + 0.05f, 0.1f, RGBA(70 + (int)(30 * sinf(gt * 3 + i)), 20, 110, 255));
+                       pz + 0.05f, 0.1f, RGBA((int)lerp(70 + (int)(30 * sinf(gt * 3 + i)), 255, gk), (int)lerp(20, 205, gk), (int)lerp(110, 50, gk), 255));
         bat_flush();
         sceGuEnable(GU_FOG);
     }
@@ -7315,6 +7350,7 @@ static void draw_cave(void) {
     /* kapsul kenari: koyu dudak; elmas konunca camgobegi parlar */
     float glow = opening ? clampf(cave.t / 0.8f, 0, 1) * clampf((GATE_T - cave.t) / 1.0f, 0, 1) : 0;
     u32 lip = dk ? RGBA(34, 10, 52, 255) : RGBA((int)lerp(44, 90, glow), (int)lerp(46, 235, glow), (int)lerp(52, 235, glow), 255);
+    if (gk > 0) lip = RGBA((int)lerp(44, 255, gk), (int)lerp(46, 215, gk), (int)lerp(52, 60, gk), 255); /* sararan portalin dudagi */
     for (int side = -1; side <= 1; side += 2)
         for (int i = 0; i < 20; i++)
             ribbon(cx + side * (capsule_w(i * 0.25f + 0.001f) + 0.07f), fy + i * 0.25f, cx + side * (capsule_w(i * 0.25f + 0.249f) + 0.07f), fy + i * 0.25f + 0.25f, F + 0.012f, 0.18f, lip);
@@ -8127,6 +8163,7 @@ static void frame(float dt, float fps) {
     if (inv_t > 0.25f) rect(0, 0, SCR_W, SCR_H, RGBA(255, 0, 0, 70));
     if (portal_t > 0) rect(0, 0, SCR_W, SCR_H, RGBA(14, 0, 24, (int)(255 * clampf(portal_t / 1.1f, 0, 1))));
     if (zp_t > 0) rect(0, 0, SCR_W, SCR_H, RGBA(130, 30, 190, (int)(230 * clampf(zp_t / 1.5f, 0, 1))));
+    if (gold_on) { float g2 = clampf((gold_t - (GOLD_T - 1.6f)) / 1.6f, 0, 1); if (g2 > 0) rect(0, 0, SCR_W, SCR_H, RGBA(255, 225, 110, (int)(255 * g2))); } /* sari isik beyaza dogru dolar */
     if (fin.flash > 0) rect(0, 0, SCR_W, SCR_H, RGBA(255, 255, 255, (int)(255 * clampf(fin.flash, 0, 1)))); /* patlama parlamasi */
     if (state == ST_PLAY) draw_devil_screen();
     if (fade_in > 0) rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * clampf(fade_in, 0, 1))));
@@ -8176,7 +8213,7 @@ static void menu_action(void) {
     case MN_SOUND: sndVol = (sndVol + 1) % 6; break;
     case MN_HELP: state = ST_HELP; break;
     case MN_SAVE:
-        if (fin.stage == 2 || eon.phase >= 1) { say("SIMDI KAYDEDILEMEZ!"); state = ST_PLAY; break; } /* dunya cokerken kayit alinmaz */
+        if (fin.stage == 2 || eon.phase >= 1 || gold_on) { say("SIMDI KAYDEDILEMEZ!"); state = ST_PLAY; break; } /* dunya cokerken kayit alinmaz */
         say(save_world() ? "DUNYA KAYDEDILDI" : "KAYIT BASARISIZ"); state = ST_PLAY; break;
     case MN_LOAD: show_loading(); sayw(load_world() ? "DUNYA YUKLENDI" : "KAYIT YUKLENEMEDI"); state = ST_PLAY; break;
     case MN_NEW: show_loading(); new_game((u32)time(NULL)); state = ST_PLAY; sayw("YENI DUNYA"); break;
