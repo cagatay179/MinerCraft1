@@ -25,6 +25,8 @@
  *   Tarim: capa (2 tahta + 2 cubuk) ile L tarla acar, tohum / havuc L ile ekilir. 4 blok
  *   icinde su varsa tarla islanir ve ekin hizli buyur. 3 bugday = ekmek.
  *   Kova: L ile su kaynagi al / dok. Su akar, kum ve cakil yavasca duser.
+ *   Merdiven: 6 tahta -> 4 tahta merdiven, 6 kirma tas -> 4 tas merdiven (calisma masasi). Bakis yonune dogru yukselir; kolayca ustune yurunur.
+ *   AYDINLIK DUNYA: ~%75 su, kuzeyde portalin dagi (~%3-4), bir suru ada; adalarda merdivenli catili koyler, bugday + havuc tarlalari.
  *
  * KARANLIK DUNYA
  *   Magara kapisi kuzey kenardaki dagin onunde (tam ortada ya da kosede) durur. Dag yalnizca kapinin
@@ -84,7 +86,8 @@
  *   (SELECT + KARE ile esyayi at) portalin rengi SARIYA doner (~4 sn parlar ve titrer), sonra PATLAR (beyaz isik, sarsinti,
  *   sari kivilcimlar ve sok dalgasi). Bu Kara Seytan / Kara Sheerha yenilmeden de calisir (DUNYA CEKIRDEGI cebinde olsun yeter).
  *   Portal OLDUGU YERDE kalir (yeryuzu degismez, sari renkte parlar); yalnizca karanlik dunya (ya da VOID) yok olur ve yerine
- *   AYDINLIK DUNYA gelir: hep gunduz, cimli, agacli, koyun / domuzlu yeni bir arazi; boss ve arena yoktur.
+ *   AYDINLIK DUNYA gelir: hep gunduz, cok sayida adadan olusan (~%60 su) bir takimada; adalarda sulama kanalli tarlalar,
+ *   olgun bugday ve havuc, koyun / domuz; boss ve arena yoktur.
  *   Magaradaki portaldan yeryuzu <-> aydinlik dunya arasinda istedigin kadar gidip gelebilirsin (aydinlik dunyada da ayni
  *   yerde, ayni sari portal durur). Zaman akarken ve portal sararirken oyun kaydedilemez.
  *
@@ -1572,7 +1575,10 @@ enum { AIR, GRASS, DIRT, STONE, COBBLE, SAND, GRAVEL, LOG, LEAVES, PLANKS, WATER
        DOOR, DOOR_LAST = DOOR + 15,   /* +yon (0..3), +4 acik, +8 ust yari */
        OBSID, CRYOBS, NETHER, MAGMA, GOLDB, ROCK, DARKROCK, MOSS, FRAME, SEAL, PORTAL, ALTAR,
        HOE, SEEDS, WHEATI, BREAD, CARROTI, BUCKET, WBUCKET,
-       ZPORTAL, KEYCORE, EARTHCORE, NB }; /* ZPORTAL: Zigher portal blogu, KEYCORE: anahtar cekirdegi (esya), EARTHCORE: dunya cekirdegi (Kara Seytan odulu) */
+       ZPORTAL, KEYCORE, EARTHCORE,
+       STAIRW, STAIRC, /* merdiven: envanter esyalari (yon 0); ikon atlasina yalnizca bunlar sigar */
+       STAIRV, STAIRV_LAST = STAIRV + 5, /* merdiven yon 1..3 (tahta: +0..2, tas: +3..5); yon = arka / yuksek taraf: 0 +x, 1 -x, 2 +z, 3 -z */
+       NB }; /* ZPORTAL: Zigher portal blogu, KEYCORE: anahtar cekirdegi (esya), EARTHCORE: dunya cekirdegi (Kara Seytan odulu) */
 #define TOOL(k,t) (TOOL0 + (k) * 4 + (t))
 #define C1(r,g,b) {r,g,b,r,g,b,r,g,b}
 static const struct { const char *n; u8 c[9]; float h; } BI[NB] = {
@@ -1659,7 +1665,10 @@ static const struct { const char *n; u8 c[9]; float h; } BI[NB] = {
     [CARROTI] = {"HAVUC", C1(240,130,30), 0}, [BUCKET] = {"KOVA", C1(190,192,200), 0},
     [WBUCKET] = {"SU KOVASI", C1(70,120,230), 0},
     [ZPORTAL] = {"ZIGHER PORTALI", C1(150,60,230), -1}, [KEYCORE] = {"ANAHTAR CEKIRDEGI", C1(110,230,230), 0},
-    [EARTHCORE] = {"DUNYA CEKIRDEGI", C1(255,150,40), 0}
+    [EARTHCORE] = {"DUNYA CEKIRDEGI", C1(255,150,40), 0},
+    [STAIRW] = {"TAHTA MERDIVEN", C1(170,135,80), 1.2f},
+    [STAIRC] = {"TAS MERDIVEN", C1(110,110,110), 2.0f},
+    [STAIRV ... STAIRV_LAST] = {"MERDIVEN", C1(140,125,95), 1.5f}
 };
 
 #define NW (WX * WY * WZ)
@@ -1687,6 +1696,10 @@ static int is_crop(u8 b) { return b >= WHEAT && b <= CARROT_LAST; }
 static int is_farm(u8 b) { return b == FARM || b == FARM_WET; }
 static int is_chest(u8 b) { return b >= CHEST && b <= CHEST_LAST; }
 static int is_door(u8 b) { return b >= DOOR && b <= DOOR_LAST; }
+static int is_stair(u8 b) { return b == STAIRW || b == STAIRC || (b >= STAIRV && b <= STAIRV_LAST); }
+static int stair_mat(u8 b) { return b == STAIRW ? 0 : (b == STAIRC ? 1 : (b - STAIRV) / 3); } /* 0 tahta, 1 tas */
+static int stair_dir(u8 b) { return (b == STAIRW || b == STAIRC) ? 0 : (b - STAIRV) % 3 + 1; }
+static u8 stair_id(int mat, int d) { return d == 0 ? (u8)(mat ? STAIRC : STAIRW) : (u8)(STAIRV + mat * 3 + d - 1); }
 static int falls(u8 b) { return b == SAND || b == GRAVEL; }
 #define BED_H 0.5625f
 static const int BDX[4] = {1, -1, 0, 0}, BDZ[4] = {0, 0, 1, -1}; /* ayak ucundan bas ucuna */
@@ -1694,7 +1707,7 @@ static int is_plant(u8 b) { return b == TALLGRASS || b == ROSE || b == DANDY || 
 static int plant_ground(u8 b) { return b == GRASS || b == DIRT || b == SAND || b == MOSS; }
 static int can_stay(u8 plant, u8 ground) { return is_crop(plant) ? is_farm(ground) : plant_ground(ground); }
 /* tam kup olmayan, ayri mesh'lenen bloklar */
-static int is_custom(u8 b) { return is_plant(b) || is_bed(b) || is_chest(b) || is_door(b) || b == ALTAR; }
+static int is_custom(u8 b) { return is_plant(b) || is_bed(b) || is_chest(b) || is_door(b) || is_stair(b) || b == ALTAR; }
 /* mesh'i olmayan bloklar: muhur ve portal ozel olarak cizilir */
 static int is_hidden(u8 b) { return b == SEAL || b == PORTAL; }
 static int solid_b(u8 b) { return b != AIR && !is_water(b) && b != FIRE && !is_plant(b) && b != PORTAL && b != ZPORTAL; }
@@ -1706,6 +1719,10 @@ static int opaque_b(u8 b) { return blocks_light(b) && b != LEAVES; }
 static void block_box(u8 b, float *q) { /* q: x0 y0 z0 x1 y1 z1 */
     q[0] = q[1] = q[2] = 0; q[3] = q[4] = q[5] = 1;
     if (is_bed(b)) q[4] = BED_H;
+    else if (is_stair(b)) { /* arka (yuksek) yari: tam yukseklik */
+        int d = stair_dir(b);
+        if (d == 0) q[0] = 0.5f; else if (d == 1) q[3] = 0.5f; else if (d == 2) q[2] = 0.5f; else q[5] = 0.5f;
+    }
     else if (is_chest(b)) { q[0] = q[2] = 1.0f / 16; q[3] = q[5] = 15.0f / 16; q[4] = 14.0f / 16; }
     else if (b == ALTAR) { q[0] = q[2] = 3.0f / 16; q[3] = q[5] = 13.0f / 16; q[4] = 9.0f / 16; }
     else if (is_door(b)) {
@@ -1717,6 +1734,20 @@ static void block_box(u8 b, float *q) { /* q: x0 y0 z0 x1 y1 z1 */
         else if (side == 2) q[5] = 3.0f / 16;
         else q[2] = 13.0f / 16;
     }
+}
+
+/* merdivenin on (alcak) yari: yarim yukseklikte ikinci kutu; merdiven degilse 0 */
+static int block_box2(u8 b, float *q) {
+    if (!is_stair(b)) return 0;
+    int d = stair_dir(b);
+    q[0] = q[1] = q[2] = 0; q[3] = q[5] = 1; q[4] = 0.5f;
+    if (d == 0) q[3] = 0.5f; else if (d == 1) q[0] = 0.5f; else if (d == 2) q[5] = 0.5f; else q[2] = 0.5f;
+    return 1;
+}
+/* secim cizgisi / catlak: merdivenin tum hucresi */
+static void sel_box(u8 b, float *q) {
+    if (is_stair(b)) { q[0] = q[1] = q[2] = 0; q[3] = q[4] = q[5] = 1; }
+    else block_box(b, q);
 }
 
 /* ---------------- dokular: kodla uretilen 16x16 piksel sanati (128x128 atlas) ---------------- */
@@ -1732,7 +1763,7 @@ enum { T_GRASS_T, T_GRASS_S, T_DIRT, T_STONE, T_COBBLE, T_SAND, T_GRAVEL, T_LOG_
        T_WOOL, T_SHEARS, T_BED_TF, T_BED_TH, T_BED_SF, T_BED_SH, T_BED_ICON,
        T_FARM_D, T_FARM_W, T_WHEAT, T_CARROT = T_WHEAT + 4, T_CHEST_T = T_CARROT + 4, T_CHEST_S, T_CHEST_F,
        T_DOOR_LO, T_DOOR_HI, T_DOOR_ICON, T_OBSID, T_CRYOBS, T_NETHER, T_MAGMA, T_GOLDB, T_ROCK, T_DARKROCK,
-       T_MOSS, T_FRAME, T_ALTAR, T_HOE, T_SEEDS, T_WHEATI, T_BREAD, T_CARROTI, T_BUCKET, T_WBUCKET, T_ZPORTAL, T_KEYCORE, T_EARTHCORE, T_END };
+       T_MOSS, T_FRAME, T_ALTAR, T_HOE, T_SEEDS, T_WHEATI, T_BREAD, T_CARROTI, T_BUCKET, T_WBUCKET, T_ZPORTAL, T_KEYCORE, T_EARTHCORE, T_STAIRW_ICON, T_STAIRC_ICON, T_END };
 _Static_assert(T_END <= 128, "doku atlasi 128 karo alir");
 
 /* blok -> {ust, yan, alt} doku */
@@ -1771,6 +1802,9 @@ static const u8 TILE[NB][3] = {
     [FRAME] = {T_FRAME, T_FRAME, T_FRAME}, [SEAL] = {T_FRAME, T_FRAME, T_FRAME},
     [PORTAL] = {T_OBSID, T_OBSID, T_OBSID}, [ALTAR] = {T_ALTAR, T_ROCK, T_ROCK},
     [ZPORTAL] = {T_ZPORTAL, T_ZPORTAL, T_ZPORTAL},
+    [STAIRW] = {T_PLANKS, T_PLANKS, T_PLANKS}, [STAIRC] = {T_COBBLE, T_COBBLE, T_COBBLE},
+    [STAIRV + 0] = {T_PLANKS, T_PLANKS, T_PLANKS}, [STAIRV + 1] = {T_PLANKS, T_PLANKS, T_PLANKS}, [STAIRV + 2] = {T_PLANKS, T_PLANKS, T_PLANKS},
+    [STAIRV + 3] = {T_COBBLE, T_COBBLE, T_COBBLE}, [STAIRV + 4] = {T_COBBLE, T_COBBLE, T_COBBLE}, [STAIRV + 5] = {T_COBBLE, T_COBBLE, T_COBBLE},
 };
 static int item_tile(u8 id) {
     switch (id) {
@@ -1859,7 +1893,16 @@ static u32 cobble_px(int t, int x, int y) {
     return col3(125, 125, 125, 0.72f + tz(t, cx, row) * 0.45f + n * 0.12f, 255);
 }
 /* v4 karolari: tarim, sandik, kapi, harabe ve magara dokulari */
+static u32 tile_px(int t, int x, int y);
+static u32 shade_px_local(u32 c, float m) { int r = (int)((c & 255) * m), g = (int)(((c >> 8) & 255) * m), b = (int)(((c >> 16) & 255) * m); if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255; return RGBA(r, g, b, (c >> 24) & 255); }
 static u32 tile_px2(int t, int x, int y) {
+    if (t == T_STAIRW_ICON || t == T_STAIRC_ICON) { /* envanter ikonu: yandan gorunen iki basamak */
+        int in = (y >= 8 && x >= 1 && x <= 14) || (y >= 1 && y < 8 && x >= 8 && x <= 14);
+        if (!in) return 0;
+        int edge = x == 1 || x == 14 || y == 15 || (y == 8 && x < 8) || y == 1 || (x == 8 && y < 8);
+        u32 c = tile_px(t == T_STAIRC_ICON ? T_COBBLE : T_PLANKS, x, y);
+        return shade_px_local(c, edge ? 0.62f : (y == 8 || y == 9 ? 1.1f : 1.0f));
+    }
     float n = tz(t, x, y), bl = tvn(t + 30, x, y);
     if (t == T_FARM_D || t == T_FARM_W) {
         float m = (t == T_FARM_W ? 0.55f : 0.86f) + n * 0.2f;
@@ -2276,8 +2319,8 @@ static void swizzle(u32 *out, const u32 *in, int w, int h) {
 static u32 __attribute__((aligned(16))) icons[ICW * ICH];
 static u32 texwork[ICW * ICH];
 static u32 atlas_lin[ATW * ATH];
-_Static_assert(NB <= 128, "ikon atlasi 128 kimlik alir");
-_Static_assert(NB == 126, "kayit dosyalari bu kimliklere bagli (EARTHCORE sona eklendi, eski kimlikler degismedi)");
+_Static_assert(STAIRC < 128, "ikon atlasi 128 kimlik alir (merdiven yonleri ikon istemez)");
+_Static_assert(EARTHCORE == 125 && STAIRW == 126, "kayit dosyalari bu kimliklere bagli (yeni bloklar sona eklenir, eski kimlikler degismedi)");
 
 static u32 tile_at(int t, float u, float v) {
     int x = (int)(u * 16.0f), y = (int)(v * 16.0f);
@@ -2287,9 +2330,9 @@ static u32 tile_at(int t, float u, float v) {
     if (y > 15) y = 15;
     return atlas_lin[((t >> 3) * 16 + y) * ATW + (t & 7) * 16 + x];
 }
-static int flat_icon(u8 id) { return !is_block(id) || is_plant(id) || is_bed(id) || is_door(id) || id == FIRE; }
+static int flat_icon(u8 id) { return !is_block(id) || is_plant(id) || is_bed(id) || is_door(id) || is_stair(id) || id == FIRE; }
 /* duz cizilen (kup olmayan) seylerin dokusu */
-static int flat_tile(u8 id) { return is_bed(id) ? T_BED_ICON : (is_door(id) ? T_DOOR_ICON : (is_block(id) ? TILE[id][1] : item_tile(id))); }
+static int flat_tile(u8 id) { return is_bed(id) ? T_BED_ICON : (is_door(id) ? T_DOOR_ICON : (is_stair(id) ? (stair_mat(id) ? T_STAIRC_ICON : T_STAIRW_ICON) : (is_block(id) ? TILE[id][1] : item_tile(id)))); }
 static u32 shade_px(u32 c, float m) {
     return col3(c & 255, (c >> 8) & 255, (c >> 16) & 255, m, (c >> 24) & 255);
 }
@@ -2317,7 +2360,7 @@ static u32 icon_sample(u8 id, float x, float y) {
 }
 static void gen_icons(void) {
     memset(texwork, 0, sizeof(texwork));
-    for (int id = 1; id < NB; id++) {
+    for (int id = 1; id < NB && id < 128; id++) {
         u32 *cell = texwork + (id / 8) * 32 * ICW + (id % 8) * 32;
         for (int py = 0; py < ICO; py++)
             for (int px = 0; px < ICO; px++) {
@@ -2681,6 +2724,52 @@ static void emit_cbox(MB *m, int x, int y, int z, u8 b) {
     }
 }
 
+/* merdiven: arka yari tam yukseklik, on yari yarim yukseklik (iki kutu); doku kutuya gore kirpilir */
+static void emit_stair(MB *m, int x, int y, int z, u8 b) {
+    static const int T[6] = {0, 2, 1, 0, 3, 2};
+    static const int FRONT_F[4] = {1, 0, 5, 4}; /* arka kutunun on yuzu */
+    static const int TOWARD_F[4] = {0, 1, 4, 5}; /* on kutunun arka kutuya bakan yuzu */
+    int d = stair_dir(b);
+    float qs[2][6];
+    block_box(b, qs[0]); block_box2(b, qs[1]);
+    for (int part = 0; part < 2; part++) {
+        const float *q = qs[part];
+        for (int f = 0; f < 6; f++) {
+            int ax = f / 2;
+            float edge = (f & 1) ? q[ax] : q[ax + 3];
+            int onb = (f & 1) ? edge <= 0.0f : edge >= 1.0f;
+            if (onb && opaque_b(gb(x + FN[f][0], y + FN[f][1], z + FN[f][2]))) continue;
+            if (part == 1 && f == TOWARD_F[d]) continue; /* iki kutunun ic yuzu */
+            int clip = (part == 0 && f == FRONT_F[d]); /* arka kutunun on yuzunun alt yarisi on kutuyla ortulu */
+            if (m->nv + 4 > m->maxv || m->ni + 6 > m->maxi) return;
+            float sh = FSH[f] * (lit(x, y, z) ? 1.0f : 0.55f);
+            int tile = TILE[b][f == 2 ? 0 : (f == 3 ? 2 : 1)];
+            int base = m->nv;
+            for (int k = 0; k < 4; k++) {
+                float p3[3], u, v;
+                for (int i = 0; i < 3; i++) p3[i] = FC[f][k][i] ? q[i + 3] : q[i];
+                if (clip && !FC[f][k][1]) p3[1] = 0.5f;
+                switch (f) {
+                case 0: u = 1 - p3[2]; v = 1 - p3[1]; break;
+                case 1: u = p3[2];     v = 1 - p3[1]; break;
+                case 2: case 3: u = p3[0]; v = p3[2]; break;
+                case 4: u = p3[0];     v = 1 - p3[1]; break;
+                default: u = 1 - p3[0]; v = 1 - p3[1]; break;
+                }
+                tile_uv(tile, u, v, &u, &v);
+                VC *p = &m->v[m->nv++];
+                p->u = (unsigned short)(u * 32768.0f + 0.5f);
+                p->v = (unsigned short)(v * 32768.0f + 0.5f);
+                p->c = lum565(sh);
+                p->x = (x & (CS - 1)) * 256 + (int)(p3[0] * 256);
+                p->y = (y & (CS - 1)) * 256 + (int)(p3[1] * 256);
+                p->z = (z & (CS - 1)) * 256 + (int)(p3[2] * 256);
+            }
+            for (int t = 0; t < 6; t++) m->ix[m->ni++] = base + T[t];
+        }
+    }
+}
+
 /* yatak: yarim yukseklikte kutu; ust doku yastik bas ucuna gelecek sekilde dondurulur */
 static void emit_bed(MB *m, int x, int y, int z, u8 b) {
     static const int T[6] = {0, 2, 1, 0, 3, 2};
@@ -2757,6 +2846,7 @@ static int build_sec(int si) {
                 for (int x = x0; x < x0 + CS; x++) {
                     u8 b = world[IDX(x, y, z)];
                     if (is_bed(b)) emit_bed(&op, x, y, z, b);
+                    else if (is_stair(b)) emit_stair(&op, x, y, z, b);
                     else if (is_custom(b) && !is_plant(b)) emit_cbox(&op, x, y, z, b);
                 }
     grp[7] = op.ni;
@@ -2839,8 +2929,8 @@ static u8 lay_water[WX * WZ], lay_zone[WX * WZ], lay_dw[WX * WZ], lay_dl[WX * WZ
 static u8 lay_mark[WX * WZ];
 static int lay_q[WX * WZ], lay_touch;
 /* mesafe alani: 3-4 "chamfer" (gercek uzakliga yakin, kare degil yuvarlak konturlar); birim = 1/3 blok */
-static void dist_field(u8 *d, int target) {
-    for (int i = 0; i < WX * WZ; i++) d[i] = lay_water[i] == target ? 0 : 255;
+static void dist_field_m(const u8 *mask, u8 *d, int target) {
+    for (int i = 0; i < WX * WZ; i++) d[i] = mask[i] == target ? 0 : 255;
     for (int z = 0; z < WZ; z++)
         for (int x = 0; x < WX; x++) {
             int i = x + WX * z, v = d[i];
@@ -2864,6 +2954,7 @@ static void dist_field(u8 *d, int target) {
             d[i] = v > 255 ? 255 : v;
         }
 }
+static void dist_field(u8 *d, int target) { dist_field_m(lay_water, d, target); }
 #define DFLT(d) ((d) * (1.0f / 3.0f))
 /* 4 komsulu tasma: ayni lay_water degerli bitisik hucreleri lay_mark yapar ve sayisini verir.
  * Hucreler lay_q[0..n-1] icinde kalir; lay_touch: harita kenarina (kuzey haric) deydi mi */
@@ -3251,7 +3342,7 @@ static const Rec REC[] = {
     {STONE,4,0,0,BRICK,4,1}, {PLANKS,6,0,0,BOOKS,1,1}, {POWDER,3,SAND,2,TNT,1,1},
     {INGOT_G,1,COAL,1,GLOW,2,1}, {GRAVEL,2,0,0,COBBLE,2,0},
     {SAND,4,0,0,SANDSTONE,4,0}, {STONE,2,COBBLE,2,SBRICK,4,1},
-    {PLANKS,8,0,0,CHEST,1,1}, {PLANKS,6,0,0,DOOR,1,1}, {PLANKS,2,STICK,2,HOE,1,1}, {WHEATI,3,0,0,BREAD,1,0},
+    {PLANKS,8,0,0,CHEST,1,1}, {PLANKS,6,0,0,DOOR,1,1}, {PLANKS,6,0,0,STAIRW,4,1}, {COBBLE,6,0,0,STAIRC,4,1}, {PLANKS,2,STICK,2,HOE,1,1}, {WHEATI,3,0,0,BREAD,1,0},
     {INGOT_I,3,0,0,BUCKET,1,1}, {INGOT_G,4,0,0,GOLDB,1,1},
     {DIAMOND,4,OBSID,6,KEYCORE,1,1}
 };
@@ -3303,7 +3394,7 @@ static void inv_split(int s) {
 }
 
 /* ---- carpisma ---- */
-static int partial_b(u8 b) { return is_bed(b) || is_chest(b) || is_door(b) || b == ALTAR; }
+static int partial_b(u8 b) { return is_bed(b) || is_chest(b) || is_door(b) || is_stair(b) || b == ALTAR; }
 static int box_hit(float x, float y, float z, float hw, float h) {
     int x0 = (int)floorf(x - hw), x1 = (int)floorf(x + hw);
     int y0 = (int)floorf(y), y1 = (int)floorf(y + h);
@@ -3315,6 +3406,7 @@ static int box_hit(float x, float y, float z, float hw, float h) {
         if (!partial_b(b)) return 1;
         float q[6]; block_box(b, q);
         if (x + hw > i + q[0] && x - hw < i + q[3] && z + hw > k + q[2] && z - hw < k + q[5] && y + h > j + q[1] && y < j + q[4]) return 1;
+        if (block_box2(b, q) && x + hw > i + q[0] && x - hw < i + q[3] && z + hw > k + q[2] && z - hw < k + q[5] && y + h > j + q[1] && y < j + q[4]) return 1;
     }
     return 0;
 }
@@ -3326,10 +3418,14 @@ static float floor_height(float x, float ny, float z, float hw, float cur) {
             for (int i = (int)floorf(x - hw); i <= (int)floorf(x + hw); i++) {
                 u8 b = gb(i, j, k);
                 if (!solid_b(b)) continue;
-                float q[6]; block_box(b, q);
-                if (!(x + hw > i + q[0] && x - hw < i + q[3] && z + hw > k + q[2] && z - hw < k + q[5])) continue;
-                float top = j + q[4];
-                if (top <= cur + 0.001f && top > best) best = top;
+                float qq[2][6]; int nbx = 1; block_box(b, qq[0]);
+                if (block_box2(b, qq[1])) nbx = 2;
+                for (int bi = 0; bi < nbx; bi++) {
+                    const float *q = qq[bi];
+                    if (!(x + hw > i + q[0] && x - hw < i + q[3] && z + hw > k + q[2] && z - hw < k + q[5])) continue;
+                    float top = j + q[4];
+                    if (top <= cur + 0.001f && top > best) best = top;
+                }
             }
     return best > -999 ? best : cur;
 }
@@ -3410,6 +3506,7 @@ static u8 drop_of(u8 b) {
     if (is_bed(b)) return BED;
     if (is_chest(b)) return CHEST;
     if (is_door(b)) return DOOR;
+    if (is_stair(b)) return stair_mat(b) ? STAIRC : STAIRW;
     if (is_farm(b)) return DIRT;
     return b == STONE ? COBBLE : (b == GRASS ? DIRT : b);
 }
@@ -3598,7 +3695,7 @@ static int in_water(float px, float py, float pz) {
 
 /* ---- tarim: tarla nemi ve ekin buyumesi ---- */
 typedef struct { int on, idx; float t, last; } Farm;
-#define MAXFARM 512
+#define MAXFARM 4096
 static Farm farms[MAXFARM];
 static int farm_cur;
 static void farm_add(int idx) {
@@ -4167,19 +4264,535 @@ static void gen_dark(void) {
     world = worlds[0];
 }
 /* ---- AYDINLIK DUNYA: DUNYA CEKIRDEGI karanlik dunya portalina atilinca karanlik dunyanin (worlds[1]) yerine gecer ----
- * Yeni, hep gunduz bir arazi; magara kapisi / portal yeryuzundekiyle AYNI yerde durur, boss arenasi yoktur. */
+ * Hep gunduz. Dunyanin ~%75'i su. Kara: (1) yalnizca magara kapisinin bulundugu kuzey dag (~%4),
+ * (2) kapinin onundeki baslangic adasi, (3) bir suru buyuk / kucuk ada.
+ * Buyuk adalarda tahta / tas merdivenli, catili koyler (ev, kuyu, yol, fener); her adada sulama kanalli bugday + havuc tarlalari.
+ * Magara kapisi / portal yeryuzundekiyle AYNI yerde durur, boss arenasi yoktur. */
+#define LW_LAND_PCT 0.255f   /* hedef kara orani (dag dahil): su ~%75 */
+#define LW_MAXB 80
+#define LW_MAXFARMS 240
+#define LW_MAXVIL 8
+#define LW_BASE (SEA + 2)    /* koy / tarla zemin seviyesi */
+static float lw_n[WX * WZ], lw_mt[WX * WZ];
+static u8 lw_wat[WX * WZ], lw_dwf[WX * WZ], lw_dlf[WX * WZ], lw_res[WX * WZ]; /* lw_res: 1 koy, 2 tarla, 3 kapi onu, 4 dag */
+static int lw_q2[WX * WZ];
+typedef struct { float cx, cz, rx, rz, ca, sa; int type; } LwBlob; /* type 0 elips, 1 yarim ay (ortasi koy), 2 kuyruklu */
+static LwBlob lw_b[LW_MAXB];
+static int lw_nb, lw_land;
+static int lw_vx[LW_MAXVIL], lw_vz[LW_MAXVIL], lw_nv;
+
+/* kuzey dag: kapinin arkasinda yukselen genis yari elips; kapinin onunde koridor acik kalir. 0 = dag yok */
+static float lw_mrx = 66.0f, lw_mrz = 34.0f; /* dag elipsinin yaricaplari */
+static float lw_mtn(int x, int z) {
+    float dx = (x - cave.x) / lw_mrx, dz = z / lw_mrz;
+    float d = sqrtf(dx * dx + dz * dz) + (fbm2(x * 0.045f + 811, z * 0.045f + 377) - 0.5f) * 0.55f;
+    float t = 1.0f - d;
+    if (t <= 0) return 0;
+    if (t > 1) t = 1;
+    if (z > cave.z) t *= clampf((abs(x - cave.x) - 6) / 8.0f, 0, 1);
+    return t;
+}
+static float lw_blobf(const LwBlob *b, int x, int z, int id) {
+    float dx = x - b->cx, dz = z - b->cz;
+    float u = (dx * b->ca + dz * b->sa) / b->rx, v = (-dx * b->sa + dz * b->ca) / b->rz;
+    float nz = fbm2(x * 0.075f + id * 31.7f, z * 0.075f + id * 17.3f) - 0.5f;
+    float f = 1.0f - sqrtf(u * u + v * v);
+    if (b->type == 1) { /* yarim ay: ic cember oyulur, +u yonune acik koy */
+        float ix = u - 0.55f, inner = sqrtf(ix * ix + v * v) - 0.62f;
+        if (inner < f) f = inner;
+        f += 0.12f;
+    } else if (b->type == 2) { /* kuyruk: ince, kivrimli, uca dogru daralan sirt */
+        float tu = u - 0.55f;
+        if (tu > 0 && tu < 1.9f) {
+            float voff = 0.45f * sinf(tu * 2.6f), w = (0.22f + 0.18f * (1.0f - tu / 1.9f)) * clampf(15.0f / b->rz, 1.0f, 2.2f); /* kucuk adalarda da kalin */
+            float ft = 1.0f - fabsf(v - voff) / w;
+            if (ft > f) f = ft;
+        }
+    }
+    return f + nz * 0.55f;
+}
+static void lw_add_blob(float cx, float cz, float rx, float rz, float ang, int type) {
+    if (lw_nb >= LW_MAXB) return;
+    int id = lw_nb++;
+    LwBlob *b = &lw_b[id];
+    b->cx = cx; b->cz = cz; b->rx = rx; b->rz = rz; b->ca = cosf(ang); b->sa = sinf(ang); b->type = type;
+    float R = fmaxf(rx, rz) * (type == 2 ? 2.7f : 1.4f) + 2;
+    for (int z = (int)(cz - R); z <= (int)(cz + R); z++)
+        for (int x = (int)(cx - R); x <= (int)(cx + R); x++) {
+            if (x < 5 || z < 5 || x >= WX - 5 || z >= WZ - 5) continue; /* dunya kenarinda hep deniz */
+            int i = x + WX * z;
+            float f = lw_blobf(b, x, z, id);
+            if (f > lw_n[i]) { if (lw_n[i] <= 0 && f > 0) lw_land++; lw_n[i] = f; }
+        }
+}
+/* yeni adanin merkezi digerlerinden / dagdan yeterince uzak mi */
+static int lw_far(float cx, float cz, float r, float gap) {
+    float mx = (cx - cave.x) / (lw_mrx + r + gap), mz = cz / (lw_mrz + r + gap);
+    if (mx * mx + mz * mz < 1.0f) return 0;
+    for (int j = 0; j < lw_nb; j++) {
+        float rj = fmaxf(lw_b[j].rx, lw_b[j].rz) * (lw_b[j].type == 2 ? 1.6f : 0.95f), dx = cx - lw_b[j].cx, dz = cz - lw_b[j].cz;
+        float need = r * 0.95f + rj + gap;
+        if (dx * dx + dz * dz < need * need) return 0;
+    }
+    return 1;
+}
+/* 3-4 chamfer mesafe alani: d = hedefe en yakin hucreye uzaklik (1/3 blok) */
+static void lw_cull_specks(void) { /* cok kucuk kara parcalari (tek tas) suya doner */
+    static u8 seen[WX * WZ];
+    memset(seen, 0, sizeof(seen));
+    for (int s = 0; s < WX * WZ; s++) {
+        if (lw_wat[s] || seen[s]) continue;
+        int hd = 0, tl = 0, touch = 0;
+        lw_q2[tl++] = s; seen[s] = 1;
+        while (hd < tl) {
+            int i = lw_q2[hd++], x = i % WX, z = i / WX;
+            if (lw_mt[i] > 0) touch = 1;
+            if (x > 0 && !seen[i - 1] && !lw_wat[i - 1]) { seen[i - 1] = 1; lw_q2[tl++] = i - 1; }
+            if (x < WX - 1 && !seen[i + 1] && !lw_wat[i + 1]) { seen[i + 1] = 1; lw_q2[tl++] = i + 1; }
+            if (z > 0 && !seen[i - WX] && !lw_wat[i - WX]) { seen[i - WX] = 1; lw_q2[tl++] = i - WX; }
+            if (z < WZ - 1 && !seen[i + WX] && !lw_wat[i + WX]) { seen[i + WX] = 1; lw_q2[tl++] = i + WX; }
+        }
+        if (tl < 14 && !touch) for (int q = 0; q < tl; q++) lw_wat[lw_q2[q]] = 1;
+    }
+}
+/* birbirine cok yakin adalar kum seridiyle birlesir (en yakin kiyi noktalari arasi <= LW_BRIDGE blok) */
+#define LW_BRIDGE 15
+static void lw_bridges(void) {
+    static int comp[WX * WZ], bi_[8192], bc_[8192];
+    memset(comp, 0, sizeof(comp));
+    int nc = 0;
+    for (int s0 = 0; s0 < WX * WZ; s0++) {
+        if (lw_wat[s0] || comp[s0]) continue;
+        nc++;
+        int hd = 0, tl = 0;
+        lw_q2[tl++] = s0; comp[s0] = nc;
+        while (hd < tl) {
+            int i = lw_q2[hd++], x = i % WX, z = i / WX;
+            if (x > 0 && !lw_wat[i - 1] && !comp[i - 1]) { comp[i - 1] = nc; lw_q2[tl++] = i - 1; }
+            if (x < WX - 1 && !lw_wat[i + 1] && !comp[i + 1]) { comp[i + 1] = nc; lw_q2[tl++] = i + 1; }
+            if (z > 0 && !lw_wat[i - WX] && !comp[i - WX]) { comp[i - WX] = nc; lw_q2[tl++] = i - WX; }
+            if (z < WZ - 1 && !lw_wat[i + WX] && !comp[i + WX]) { comp[i + WX] = nc; lw_q2[tl++] = i + WX; }
+        }
+    }
+    int nb = 0;
+    for (int z = 6; z < WZ - 6; z += 2)
+        for (int x = 6; x < WX - 6; x += 2) {
+            int i = x + WX * z;
+            if (lw_wat[i] || nb >= 8192) continue;
+            if (lw_wat[i - 2] || lw_wat[i + 2] || lw_wat[i - 2 * WX] || lw_wat[i + 2 * WX]) { bi_[nb] = i; bc_[nb] = comp[i]; nb++; }
+        }
+    for (int a = 1; a <= nc; a++)
+        for (int b = a + 1; b <= nc; b++) {
+            int best = LW_BRIDGE * LW_BRIDGE + 1, pa = -1, pb = -1;
+            for (int p = 0; p < nb; p++) {
+                if (bc_[p] != a) continue;
+                int ax = bi_[p] % WX, az = bi_[p] / WX;
+                for (int q = 0; q < nb; q++) {
+                    if (bc_[q] != b) continue;
+                    int dx = bi_[q] % WX - ax, dz = bi_[q] / WX - az, d = dx * dx + dz * dz;
+                    if (d < best) { best = d; pa = bi_[p]; pb = bi_[q]; }
+                }
+            }
+            if (pa < 0 || best < 4) continue;
+            float x0 = (float)(pa % WX), z0 = (float)(pa / WX), x1 = (float)(pb % WX), z1 = (float)(pb / WX);
+            int steps = (int)(sqrtf((float)best) * 2) + 1;
+            for (int k = 0; k <= steps; k++) {
+                float t = (float)k / steps;
+                float cx = x0 + (x1 - x0) * t + sinf(t * 6.0f + a) * 1.2f, cz = z0 + (z1 - z0) * t + cosf(t * 5.0f + b) * 1.2f; /* hafif kivrim */
+                for (int dz = -2; dz <= 2; dz++)
+                    for (int dx = -2; dx <= 2; dx++) {
+                        int x = (int)(cx + 0.5f) + dx, z = (int)(cz + 0.5f) + dz;
+                        if (x < 5 || z < 5 || x >= WX - 5 || z >= WZ - 5) continue;
+                        float ex = x - cx, ez = z - cz;
+                        if (ex * ex + ez * ez > 2.6f) continue; /* ~3-4 blok genis */
+                        lw_wat[x + WX * z] = 0; lw_n[x + WX * z] = 0.1f;
+                    }
+            }
+        }
+}
+/* (x,z) hucresinde olmasi gereken kara yuksekligi / ustu: koy ve tarla yerlesimi icin duz alan kontrolu */
+static int lw_ok_pad(int x0, int z0, int x1, int z1) {
+    for (int z = z0; z <= z1; z++)
+        for (int x = x0; x <= x1; x++) {
+            if (x < 3 || z < 3 || x >= WX - 3 || z >= WZ - 3) return 0;
+            int i = x + WX * z;
+            if (lw_wat[i] || lw_res[i] || hmap[i] < SEA + 1 || hmap[i] > SEA + 4) return 0;
+        }
+    return 1;
+}
+static void lw_mark(int x0, int z0, int x1, int z1, u8 v) {
+    for (int z = z0; z <= z1; z++)
+        for (int x = x0; x <= x1; x++)
+            if (x >= 0 && z >= 0 && x < WX && z < WZ) lw_res[x + WX * z] = v;
+}
+/* hucreyi zemin seviyesine (base) esitler: ustu temizlenir, alti toprakla dolar, yuzey cim */
+static void lw_flat_cell(int x, int z, int base) {
+    if (x < 0 || z < 0 || x >= WX || z >= WZ) return;
+    for (int y = base + 1; y < base + 16 && y < WY; y++) world[IDX(x, y, z)] = AIR;
+    int h = hmap[x + WX * z];
+    for (int y = h < base ? h : base; y < base; y++) if (y > 0) world[IDX(x, y, z)] = DIRT;
+    world[IDX(x, base, z)] = GRASS;
+    hmap[x + WX * z] = (u8)base;
+}
+static void lw_flat(int x0, int z0, int x1, int z1, int base) {
+    for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) lw_flat_cell(x, z, base);
+}
+/* tarla: ortada sulama kanali, iki yaninda sulanmis tarla; bir yanda bugday, diger yanda havuc */
+static void lw_farm(int fx, int fz, int rot, int flip) {
+    int hw = rot ? 3 : 4, hd = rot ? 4 : 3, base = LW_BASE;
+    for (int dz = -hd; dz <= hd; dz++)
+        for (int dx = -hw; dx <= hw; dx++) {
+            int x = fx + dx, z = fz + dz;
+            lw_flat_cell(x, z, base);
+            lw_res[x + WX * z] = 2;
+            int chan = rot ? (dx == 0 && abs(dz) <= 3) : (dz == 0 && abs(dx) <= 3);
+            if (chan) { world[IDX(x, base, z)] = WATER; continue; }
+            world[IDX(x, base, z)] = FARM_WET;
+            int side = rot ? (dx < 0) : (dz < 0);
+            int crop = (side ^ flip) ? CARROT : WHEAT;
+            u32 q = hsh(x, 9, z) % 10;
+            int st = q < 8 ? 3 : (q == 8 ? 2 : 1);
+            world[IDX(x, base + 1, z)] = (u8)(crop + st);
+        }
+}
+/* ---- koy ---- */
+static void lw_put(int x, int y, int z, u8 b) { if (inb(x, y, z)) world[IDX(x, y, z)] = b; }
+/* gable catili ev. (x0,z0): ayak izi kosesi; ax 0: sirt x boyunca (L x D), 1: sirt z boyunca.
+ * door 0/1: kapi alcak / yuksek yan duvarda (v=0 / v=D-1). Zemin y=LW_BASE (yuzey), taban tasi LW_BASE+1, ic zemin LW_BASE+2 ayakta. */
+static void lw_house(int x0, int z0, int ax, int L, int D, int door) {
+    const int base = LW_BASE;
+#define HX(u, v) (ax ? x0 + (v) : x0 + (u))
+#define HZ(u, v) (ax ? z0 + (u) : z0 + (v))
+#define HPUT(u, v, y, b) lw_put(HX(u, v), (y), HZ(u, v), (b))
+    int dirp = ax ? 0 : 2, dirm = ax ? 1 : 3; /* sirta dogru (+v) / (-v) bakan merdiven yonu: arka taraf +v ya da -v */
+    int du = L / 2, dv = door ? D - 1 : 0;
+    /* alani temizle: catinin cikintilari dahil */
+    for (int v = -1; v <= D; v++)
+        for (int u = -1; u <= L; u++) {
+            int x = HX(u, v), z = HZ(u, v);
+            for (int y = base + 1; y < base + 14 && y < WY; y++) lw_put(x, y, z, AIR);
+        }
+    /* taban + zemin */
+    for (int v = 0; v < D; v++)
+        for (int u = 0; u < L; u++) {
+            int edge = u == 0 || v == 0 || u == L - 1 || v == D - 1;
+            HPUT(u, v, base, COBBLE);
+            HPUT(u, v, base + 1, edge ? COBBLE : PLANKS);
+        }
+    /* duvarlar, kose direkleri */
+    for (int v = 0; v < D; v++)
+        for (int u = 0; u < L; u++) {
+            if (!(u == 0 || v == 0 || u == L - 1 || v == D - 1)) continue;
+            int corner = (u == 0 || u == L - 1) && (v == 0 || v == D - 1);
+            for (int y = base + 2; y <= base + 4; y++) HPUT(u, v, y, corner ? LOG : PLANKS);
+        }
+    /* pencereler (cam) */
+    for (int k = 0; k < 2; k++) {
+        int wu = k ? L - 2 : 1;
+        for (int side = 0; side < 2; side++) {
+            int wv = side ? D - 1 : 0;
+            if (wu == du && wv == dv) continue;
+            HPUT(wu, wv, base + 3, GLASS);
+        }
+    }
+    if (L >= 6) { HPUT(du, door ? 0 : D - 1, base + 3, GLASS); }
+    HPUT(0, D / 2, base + 3, GLASS); HPUT(L - 1, D / 2, base + 3, GLASS);
+    /* kapi (kapali; disa dogru) ve onundeki basamak (merdiven) */
+    int ddir = door ? (ax ? 1 : 3) : (ax ? 0 : 2);
+    HPUT(du, dv, base + 2, DOOR + ddir);
+    HPUT(du, dv, base + 3, DOOR + 8 + ddir);
+    int sv = door ? D : -1;
+    HPUT(du, sv, base + 1, stair_id(0, door ? dirm : dirp)); /* arka taraf kapiya bakar: yukari yurunur */
+    /* ic esyalar: yatak ve calisma masasi, kapinin karsisinda */
+    int vb = door ? 1 : D - 2;
+    if (L >= 5) {
+        int bd = ax ? 2 : 0; /* ayak ucundan bas ucuna: +u */
+        HPUT(1, vb, base + 2, BED + bd); HPUT(2, vb, base + 2, BED + 4 + bd);
+        HPUT(L - 2, vb, base + 2, WORKBENCH);
+    }
+    /* tavan + cati: her kat yarim blok iceri; en altta carpik saçak */
+    for (int v = 0; v < D; v++) for (int u = 0; u < L; u++) HPUT(u, v, base + 5, PLANKS);
+    for (int i = 0; ; i++) {
+        int vn = -1 + i, vs = D - i, y = base + 5 + i;
+        if (vn > vs) break;
+        if (vn == vs) { for (int u = -1; u <= L; u++) HPUT(u, vn, y, PLANKS); break; }
+        for (int u = -1; u <= L; u++) { HPUT(u, vn, y, stair_id(0, dirp)); HPUT(u, vs, y, stair_id(0, dirm)); }
+        if (i >= 1) for (int v = vn + 1; v <= vs - 1; v++) { HPUT(0, v, y, PLANKS); HPUT(L - 1, v, y, PLANKS); }
+    }
+#undef HPUT
+#undef HZ
+#undef HX
+}
+/* kuyu: 3x3 tas kenarli, ortasinda su; dort direk ve merdivenli cati */
+static void lw_well(int cx, int cz) {
+    const int base = LW_BASE;
+    for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++) {
+            int x = cx + dx, z = cz + dz;
+            for (int y = base + 1; y < base + 8; y++) lw_put(x, y, z, AIR);
+            lw_put(x, base, z, (dx == 0 && dz == 0) ? WATER : COBBLE);
+            if (dx && dz) for (int y = base + 1; y <= base + 3; y++) lw_put(x, y, z, LOG);
+        }
+    for (int dz = -1; dz <= 1; dz++)
+        for (int dx = -1; dx <= 1; dx++) {
+            u8 b = PLANKS;
+            if (dx == 0 && dz == -1) b = stair_id(0, 2);       /* kuzey kenar: arka taraf +z (merkez) */
+            else if (dx == 0 && dz == 1) b = stair_id(0, 3);
+            else if (dz == 0 && dx == -1) b = stair_id(0, 0);
+            else if (dz == 0 && dx == 1) b = stair_id(0, 1);
+            lw_put(cx + dx, base + 4, cz + dz, b);
+        }
+}
+static void lw_road_cell(int x, int z) {
+    if (x < 1 || z < 1 || x >= WX - 1 || z >= WZ - 1) return;
+    int i = x + WX * z;
+    if (lw_wat[i] || hmap[i] < SEA + 1 || hmap[i] > SEA + 4 || (lw_res[i] && lw_res[i] != 1)) return;
+    lw_flat_cell(x, z, LW_BASE);
+    world[IDX(x, LW_BASE, z)] = (hsh(x, 5, z) % 5 == 0) ? COBBLE : GRAVEL;
+    lw_res[i] = 1;
+}
+typedef struct { int x0, z0, ax, L, D, door; } LwHouse;
+static LwHouse lw_hs[6];
+static int lw_nhs;
+/* koy plani: merkez (cx,cz); ana yolun iki yaninda uc'er ev yeri. Sigan evleri lw_hs'e yazar, sayisini verir (rnd kullanir) */
+static int lw_village_plan(int cx, int cz) {
+    static const signed char SL[6][3] = {{-9,-7,1}, {0,-7,1}, {9,-7,1}, {-9,7,0}, {0,7,0}, {9,7,0}}; /* x, z, kapi: 1 = guney (yuksek v) duvarda, 0 = kuzey duvarda; hep yola bakar */
+    lw_nhs = 0;
+    for (int k = 0; k < 6; k++) {
+        int L = 5 + (int)(rnd() % 3), D = (rnd() & 1) ? 5 : 7;
+        int x0 = cx + SL[k][0] - L / 2, z0 = cz + SL[k][1] - D / 2;
+        if (!lw_ok_pad(x0 - 2, z0 - 2, x0 + L + 1, z0 + D + 1)) continue;
+        LwHouse *h = &lw_hs[lw_nhs++];
+        h->x0 = x0; h->z0 = z0; h->ax = 0; h->L = L; h->D = D; h->door = SL[k][2];
+        lw_mark(x0 - 2, z0 - 2, x0 + L + 1, z0 + D + 1, 9); /* gecici: sonraki evler cakismasin */
+    }
+    for (int k = 0; k < lw_nhs; k++) lw_mark(lw_hs[k].x0 - 2, lw_hs[k].z0 - 2, lw_hs[k].x0 + lw_hs[k].L + 1, lw_hs[k].z0 + lw_hs[k].D + 1, 0);
+    return lw_nhs;
+}
+static void lw_village_build(int cx, int cz) {
+    for (int k = 0; k < lw_nhs; k++) /* once tum evlerin zemini duzlenir (komsu cati cikintilari silinmesin) */
+        lw_flat(lw_hs[k].x0 - 2, lw_hs[k].z0 - 2, lw_hs[k].x0 + lw_hs[k].L + 1, lw_hs[k].z0 + lw_hs[k].D + 1, LW_BASE);
+    for (int k = 0; k < lw_nhs; k++) {
+        lw_house(lw_hs[k].x0, lw_hs[k].z0, lw_hs[k].ax, lw_hs[k].L, lw_hs[k].D, lw_hs[k].door);
+        lw_mark(lw_hs[k].x0 - 2, lw_hs[k].z0 - 2, lw_hs[k].x0 + lw_hs[k].L + 1, lw_hs[k].z0 + lw_hs[k].D + 1, 1);
+    }
+    /* ana yol (3 serit) ve meydan */
+    for (int x = cx - 14; x <= cx + 14; x++) for (int z = cz - 1; z <= cz + 1; z++) lw_road_cell(x, z);
+    for (int x = cx - 3; x <= cx + 3; x++) for (int z = cz - 2; z <= cz + 2; z++) lw_road_cell(x, z);
+    for (int k = 0; k < lw_nhs; k++) { /* basamaktan yola baglanti yolu */
+        int px = lw_hs[k].x0 + lw_hs[k].L / 2;
+        int zs = lw_hs[k].door ? lw_hs[k].z0 + lw_hs[k].D + 1 : lw_hs[k].z0 - 2;
+        int za = zs < cz ? zs : cz, zb = zs < cz ? cz : zs;
+        for (int z = za; z <= zb; z++) lw_road_cell(px, z);
+    }
+    lw_well(cx, cz);
+    for (int s = 0; s < 4; s++) { /* meydan fenerleri */
+        int fx = cx + ((s & 1) ? 3 : -3), fz = cz + ((s & 2) ? 2 : -2);
+        lw_put(fx, LW_BASE + 1, fz, LOG); lw_put(fx, LW_BASE + 2, fz, LOG); lw_put(fx, LW_BASE + 3, fz, GLOW);
+    }
+    lw_mark(cx - 14, cz - 2, cx + 14, cz + 2, 1);
+}
+/* kuzey dag: dogal yukselti, kapi cevresi kaya; tepe karli */
+static void lw_raise_mountain(void) {
+    for (int z = 0; z < WZ; z++)
+        for (int x = 0; x < WX; x++) {
+            int i = x + WX * z;
+            float t = lw_mt[i];
+            if (t <= 0) continue;
+            lw_res[i] = 4;
+            int h = hmap[i];
+            float s = t * t * (3 - 2 * t);
+            float hp = 42 + fbm2(x * 0.06f + 300, z * 0.06f + 300) * 14;
+            int top = h + (int)(fmaxf(0, hp - h) * s + 0.5f);
+            if (top > WY - 4) top = WY - 4;
+            if (top <= h) continue;
+            int near_cave = abs(x - cave.x) <= 12 && z <= cave.z + 1; /* kapi yamaciyla ayni kaya */
+            for (int y = h; y <= top; y++) {
+                u8 b = STONE;
+                if (near_cave) b = vn3(x * 0.37f, y * 0.45f, z * 0.37f) > 0.66f ? DARKROCK : ROCK;
+                else if (y == top) b = top > 44 ? SNOW : (top > SEA + 9 ? STONE : GRASS);
+                else if (y >= top - 2 && top <= SEA + 9) b = DIRT;
+                world[IDX(x, y, z)] = b;
+            }
+            hmap[i] = (u8)top;
+        }
+}
 static void gen_light(void) {
-    u32 keep_seed = seed, keep_rng = rngs;
+    u32 keep_rng = rngs;
     u8 *keepw = world;
     world = worlds[1];
-    gen_world(keep_seed * 2654435761u + 0x51ED270Bu + (u32)time(NULL));
-    grade_plaza();      /* kapinin onu duz */
-    raise_rim();        /* kuzey kenarda dag */
-    build_cave(cave.x, cave.y, cave.z, 1); /* portal: yeryuzundeki kapinin tam karsiligi */
+    memset(world, 0, NW);
+    rngs ^= 0x7F4A7C15u;
+    memset(lw_res, 0, sizeof(lw_res));
+    lw_nb = 0; lw_land = 0; lw_nv = 0;
+    lw_mrx = (cave.x > 40 && cave.x < WX - 41) ? 66.0f : 82.0f; lw_mrz = 34.0f; /* kose kapisinda dag duvara dayanir: daha genis */
+    /* 1) kara / su maskesi: dag + baslangic adasi + buyuk adalar + kucuk adalar */
+    for (int z = 0; z < WZ; z++)
+        for (int x = 0; x < WX; x++) {
+            int i = x + WX * z;
+            float t = lw_mtn(x, z);
+            lw_mt[i] = t;
+            lw_n[i] = t > 0 ? 0.3f + t : -1.0f;
+            if (t > 0) lw_land++;
+        }
+    lw_add_blob(clampf((float)cave.x, 30.0f, (float)(WX - 31)), cave.z + 26.0f, 25.0f, 19.0f, 0.0f, 0); /* kapinin onundeki baslangic adasi */
+    /* tek BUYUK ada: uzun, kivrimli; buyuk koy burada */
+    int nbig = 0, big_end;
+    for (int t = 0; t < 20000 && nbig < 1; t++) {
+        float rx = 36 + rndf() * 6, rz = 18 + rndf() * 4, ang = 0;
+        float cx = 40 + rndf() * (WX - 80), cz = 100 + rndf() * (WZ - 130); /* baslangic adasindan uzak, guneyde */
+        ang = atan2f(cz - cave.z, cx - cave.x) + (rndf() - 0.5f) * 0.9f; /* kuyruk baslangic adasindan uzaga uzanir */
+        float tx = cx + cosf(ang) * rx * 2.3f, tz2 = cz + sinf(ang) * rx * 2.3f;
+        if (tx < 12 || tx > WX - 12 || tz2 < 12 || tz2 > WZ - 12) continue;
+        if (!lw_far(cx, cz, rx * 1.2f, 10)) continue;
+        lw_add_blob(cx, cz, rx, rz, ang, 2);
+        nbig++;
+    }
+    big_end = lw_nb; /* 0: baslangic adasi, 1: buyuk ada */
+    /* geri kalan adalar: kucuk degil, orta boy */
+    for (int t = 0; t < 20000 && lw_land < (int)(WX * WZ * LW_LAND_PCT); t++) {
+        float rx = 9 + rndf() * 7, rz = 7 + rndf() * 5;
+        int type = (int)(rnd() % 10); type = type < 4 ? 0 : (type < 7 ? 1 : 2); /* %40 elips, %30 yarim ay, %30 kuyruklu */
+        if (type == 1) { rx = 11 + rndf() * 5; rz = rx * (0.9f + rndf() * 0.2f); }
+        float cx = 14 + rndf() * (WX - 28), cz = 12 + rndf() * (WZ - 26);
+        float rr = fmaxf(rx, rz) * (type == 2 ? 1.9f : 1.0f);
+        if (!lw_far(cx, cz, rr, 5)) continue;
+        lw_add_blob(cx, cz, rx, rz, rndf() * 2 * PI, type);
+    }
+    for (int i = 0; i < WX * WZ; i++) lw_wat[i] = lw_n[i] <= 0;
+    lw_cull_specks();
+    lw_bridges();
+    dist_field_m(lw_wat, lw_dwf, 1); /* karada: suya uzaklik */
+    dist_field_m(lw_wat, lw_dlf, 0); /* suda: karaya uzaklik */
+    /* 2) blok blok arazi */
+    for (int z = 0; z < WZ; z++)
+        for (int x = 0; x < WX; x++) {
+            int i = x + WX * z, h, top;
+            if (!lw_wat[i]) {
+                float dw = DFLT(lw_dwf[i]);
+                float bump = fbm2(x * 0.05f + 1100, z * 0.05f + 1100);
+                float sn = (vn2(x * 0.21f + 55, z * 0.21f + 91) - 0.5f) * 3.0f;
+                h = dw <= 1.6f ? SEA + 1 : SEA + 2;
+                if (dw > 6 && bump > 0.58f) h++;
+                if (dw > 9 && bump > 0.68f) h++;
+                top = dw <= 2.6f + sn ? SAND : GRASS;
+            } else {
+                float dl = DFLT(lw_dlf[i]);
+                int depth = 1;
+                if (dl > 1.5f) depth = 1 + (int)(1.35f * sqrtf(dl - 1.0f) + (fbm2(x * 0.06f + 11, z * 0.06f + 5) - 0.5f) * 1.6f + 0.5f);
+                if (depth < 1) depth = 1;
+                if (depth > 9) depth = 9;
+                h = SEA - depth;
+                top = (depth >= 4 && vn2(x * 0.13f + 91, z * 0.13f + 91) > 0.7f) ? GRAVEL : SAND;
+            }
+            if (h < 3) h = 3;
+            hmap[i] = (u8)h;
+            for (int y = 0; y <= h; y++) {
+                u8 b;
+                if (y == 0) b = BEDROCK;
+                else if (y < h - 3) {
+                    b = STONE;
+                    u32 r = rnd() % 1000;
+                    if (r < 12) b = COAL; else if (r < 18 && y < 30) b = IRON;
+                } else if (y < h) b = top == GRASS ? DIRT : top;
+                else b = top;
+                world[IDX(x, y, z)] = b;
+            }
+            for (int y = h + 1; y <= SEA; y++) world[IDX(x, y, z)] = WATER;
+        }
+    /* 3) kapinin onu, kuzey dag, magara portali (yeryuzundekinin tam karsiligi) */
+    grade_plaza();
+    lw_raise_mountain();
+    build_cave(cave.x, cave.y, cave.z, 1);
+    for (int z = cave.z - 8; z <= cave.z + 24; z++)
+        for (int x = cave.x - 14; x <= cave.x + 14; x++)
+            if (x >= 0 && z >= 0 && x < WX && z < WZ && !lw_res[x + WX * z]) lw_res[x + WX * z] = 3; /* kapi onu acik kalir: koy / tarla / agac yok */
+    /* 4) koyler: yalnizca buyuk adada, birbirinden uzak birkac mahalle */
+    if (nbig) {
+        const LwBlob *B = &lw_b[1];
+        for (int k = 0; k < 6 && lw_nv < LW_MAXVIL; k++) {
+            LwHouse best[6]; int bestn = 0, bx = 0, bz = 0;
+            for (int t = 0; t < 400; t++) {
+                float u = (rndf() * 2 - 1) * B->rx * 0.85f, v = (rndf() * 2 - 1) * B->rz * 0.6f;
+                int cx = (int)(B->cx + u * B->ca - v * B->sa), cz = (int)(B->cz + u * B->sa + v * B->ca);
+                if (cx < 16 || cz < 12 || cx >= WX - 16 || cz >= WZ - 12) continue;
+                int i = cx + WX * cz;
+                if (lw_wat[i] || lw_res[i] || DFLT(lw_dwf[i]) < 6.0f) continue;
+                int far = 1;
+                for (int q = 0; q < lw_nv; q++) { int dx = cx - lw_vx[q], dz = cz - lw_vz[q]; if (dx * dx + dz * dz < 27 * 27) far = 0; }
+                if (!far) continue;
+                int n = lw_village_plan(cx, cz);
+                if (n > bestn) { bestn = n; bx = cx; bz = cz; memcpy(best, lw_hs, sizeof(best)); }
+            }
+            if (bestn < 3) continue;
+            memcpy(lw_hs, best, sizeof(best)); lw_nhs = bestn;
+            lw_village_build(bx, bz);
+            lw_vx[lw_nv] = bx; lw_vz[lw_nv] = bz; lw_nv++;
+        }
+    }
+    /* 5) tarlalar: koy / yol / kapi onu / dag disinda kalan tum duz kara (kiyi seridi haric) tarla olur.
+     * Her 9 satirda bir su kanali; bugday ve havuc 6x9'luk parcalar halinde dönüşümlü. */
+    static u8 fld[WX * WZ];
+    memset(fld, 0, sizeof(fld));
+    for (int z = 3; z < WZ - 3; z++)
+        for (int x = 3; x < WX - 3; x++) {
+            int i = x + WX * z;
+            if (lw_wat[i] || lw_res[i] || hmap[i] < SEA + 1 || hmap[i] > SEA + 4 || DFLT(lw_dwf[i]) < 2.5f) continue;
+            fld[i] = 1;
+        }
+    for (int z = 3; z < WZ - 3; z++) /* kucuk tek hucrelik girintiler tarla olmasin */
+        for (int x = 3; x < WX - 3; x++) {
+            int i = x + WX * z;
+            if (!fld[i]) continue;
+            int n = fld[i - 1] + fld[i + 1] + fld[i - WX] + fld[i + WX];
+            if (n < 2) fld[i] = 2; /* 2: yok say */
+        }
+    for (int i = 0; i < WX * WZ; i++) if (fld[i] == 2) fld[i] = 0;
+    for (int z = 3; z < WZ - 3; z++)
+        for (int x = 3; x < WX - 3; x++) {
+            int i = x + WX * z;
+            if (!fld[i]) continue;
+            lw_flat_cell(x, z, LW_BASE);
+            lw_res[i] = 2;
+            int chan = (z % 9 == 4) && fld[i - 1] && fld[i + 1] && fld[i - WX] && fld[i + WX] && fld[i - WX - 1] && fld[i + WX + 1];
+            if (chan) { world[IDX(x, LW_BASE, z)] = WATER; continue; }
+            world[IDX(x, LW_BASE, z)] = FARM_WET;
+            int crop = (((x / 6) + (z / 9)) & 1) ? CARROT : WHEAT;
+            u32 q = hsh(x, 9, z) % 10;
+            int st = q < 8 ? 3 : (q == 8 ? 2 : 1);
+            world[IDX(x, LW_BASE + 1, z)] = (u8)(crop + st);
+        }
+    /* 6) agaclar, cim, cicek (koy / tarla / kapi onu / dag disinda) */
+    for (int z = 3; z < WZ - 3; z++)
+        for (int x = 3; x < WX - 3; x++) {
+            int i = x + WX * z, h = hmap[i];
+            if (lw_res[i] || world[IDX(x, h, z)] != GRASS || rnd() % 110 != 0) continue;
+            if (lw_res[i - 3] || lw_res[i + 3] || lw_res[i - 3 * WX] || lw_res[i + 3 * WX]) continue;
+            int th = 4 + (int)(rnd() % 3);
+            if (h + th + 2 >= WY) continue;
+            for (int dy = th - 2; dy <= th + 1; dy++) {
+                int r = dy >= th ? 1 : 2;
+                for (int dz = -r; dz <= r; dz++)
+                    for (int dx = -r; dx <= r; dx++) {
+                        if (r == 2 && abs(dx) == 2 && abs(dz) == 2 && (rnd() & 1)) continue;
+                        if (world[IDX(x + dx, h + dy, z + dz)] == AIR) world[IDX(x + dx, h + dy, z + dz)] = LEAVES;
+                    }
+            }
+            for (int dy = 1; dy <= th; dy++) world[IDX(x, h + dy, z)] = LOG;
+        }
+    for (int z = 1; z < WZ - 1; z++)
+        for (int x = 1; x < WX - 1; x++) {
+            int h = hmap[x + WX * z];
+            if (h >= WY - 5 || world[IDX(x, h, z)] != GRASS || world[IDX(x, h + 1, z)] != AIR) continue;
+            u32 q = rnd() % 100;
+            if (q < 6) world[IDX(x, h + 1, z)] = TALLGRASS;
+            else if (q >= 98) world[IDX(x, h + 1, z)] = (vn2(x * 0.05f, z * 0.05f) > 0.5f) ? ROSE : DANDY;
+        }
     world = keepw;
-    seed = keep_seed; rngs = keep_rng ^ (u32)time(NULL);
+    rngs = keep_rng ^ (u32)time(NULL);
     for (int z = 0; z < WZ; z++) for (int x = 0; x < WX; x++) update_top(x, z); /* ust yukseklik tablosu yeryuzune geri doner */
 }
+
 /* ---- Zigher boyutu: kirmizi, acik tavanli netherrack diyari; ortada donus portali ---- */
 #define ZIG_X (WX / 2)
 #define ZIG_Z (WZ / 2)
@@ -4318,8 +4931,8 @@ static void set_dim(int d) {
 static void spawn_mob(int type, float x, float y, float z);
 static void light_animals(void) { /* aydinlik dunyaya her girista kapinin cevresine koyun / domuz */
     int placed = 0;
-    for (int tries = 0; tries < 500 && placed < 12; tries++) {
-        int range = tries < 250 ? 22 : 50;
+    for (int tries = 0; tries < 2000 && placed < 14; tries++) {
+        int range = tries < 400 ? 24 : (tries < 1000 ? 50 : 85);
         int px = cave.x + (int)(rndf() * range * 2 - range), pz = cave.z + 8 + (int)(rndf() * range * 2 - range);
         if (px < 2 || pz < 2 || px >= WX - 2 || pz >= WZ - 2) continue;
         int y = topy[px + WX * pz];
@@ -4656,9 +5269,8 @@ static void look_dir(float *dx, float *dy, float *dz) {
     *dx = -sinf(yaw) * cosf(pitch); *dy = sinf(pitch); *dz = -cosf(yaw) * cosf(pitch);
 }
 /* isin - kutu kesisimi; girdigi ekseni de verir */
-static int ray_box(const float *e, const float *d, const int *c, u8 b, float *dist, int *axis) {
-    float q[6], t0 = -1e9f, t1 = 1e9f;
-    block_box(b, q);
+static int ray_box1(const float *e, const float *d, const int *c, const float *q, float *dist, int *axis) {
+    float t0 = -1e9f, t1 = 1e9f;
     *axis = -1;
     for (int i = 0; i < 3; i++) {
         float o = e[i] - c[i];
@@ -4672,6 +5284,16 @@ static int ray_box(const float *e, const float *d, const int *c, u8 b, float *di
     if (t0 < 0) { t0 = 0; *axis = -1; }
     *dist = t0;
     return 1;
+}
+static int ray_box(const float *e, const float *d, const int *c, u8 b, float *dist, int *axis) {
+    float q[6], q2[6];
+    block_box(b, q);
+    int hit = ray_box1(e, d, c, q, dist, axis);
+    if (block_box2(b, q2)) { /* merdiven: iki kutudan yakin olani */
+        float d2; int a2;
+        if (ray_box1(e, d, c, q2, &d2, &a2) && (!hit || d2 < *dist)) { *dist = d2; *axis = a2; hit = 1; }
+    }
+    return hit;
 }
 static Ray cast_ex(float reach, int hit_water) { /* voksel DDA: kesin ve hizli */
     Ray r; memset(&r, 0, sizeof(r));
@@ -4726,8 +5348,9 @@ static int tool_kind(u8 id) { return (id >= TOOL0 && id <= TOOL_LAST) ? (id - TO
 static int tool_tier(u8 id) { return (id - TOOL0) % 4; }
 static int best_kind(u8 b) {
     switch (b) {
-    case STONE: case COBBLE: case COAL: case IRON: case GOLD: case DIAMOND: case BRICK: case GLOW: case FURNACE: case SANDSTONE: case SBRICK: return 0;
-    case LOG: case PLANKS: case BOOKS: case WORKBENCH: case CHEST ... CHEST_LAST: case DOOR ... DOOR_LAST: return 1;
+    case STONE: case COBBLE: case COAL: case IRON: case GOLD: case DIAMOND: case BRICK: case GLOW: case FURNACE: case SANDSTONE: case SBRICK: case STAIRC: case STAIRV + 3 ... STAIRV + 5: return 0;
+    case LOG: case PLANKS: case BOOKS: case WORKBENCH: case CHEST ... CHEST_LAST: case DOOR ... DOOR_LAST: case STAIRW: return 1;
+    case STAIRV ... STAIRV + 2: return 1;
     case GRASS: case DIRT: case SAND: case GRAVEL: case SNOW: case FARM: case FARM_WET: case MOSS: return 2;
     case OBSID: case CRYOBS: case NETHER: case MAGMA: case GOLDB: case ROCK: case DARKROCK: return 0;
     }
@@ -4736,7 +5359,7 @@ static int best_kind(u8 b) {
 static int req_tier(u8 b) {
     switch (b) {
     case STONE: case COBBLE: case BRICK: case COAL: case FURNACE: case SANDSTONE: case SBRICK:
-    case NETHER: case MAGMA: case ROCK: case DARKROCK: return 0;
+    case NETHER: case MAGMA: case ROCK: case DARKROCK: case STAIRC: case STAIRV + 3 ... STAIRV + 5: return 0;
     case IRON: return 1;
     case GOLD: case DIAMOND: case GOLDB: return 2;
     case OBSID: case CRYOBS: return 3;
@@ -4784,7 +5407,7 @@ static int mat_snd(u8 b) {
     switch (b) {
     case GRASS: case DIRT: case LEAVES: case TALLGRASS: case ROSE: case DANDY: case CACTUS: case MOSS: case WHEAT ... CARROT_LAST: return SN_GRASS;
     case SAND: case GRAVEL: case SNOW: case FARM: case FARM_WET: return SN_SAND;
-    case LOG: case PLANKS: case BOOKS: case WORKBENCH: case CHEST ... CHEST_LAST: case DOOR ... DOOR_LAST: return SN_WOOD;
+    case LOG: case PLANKS: case BOOKS: case WORKBENCH: case CHEST ... CHEST_LAST: case DOOR ... DOOR_LAST: case STAIRW: case STAIRV ... STAIRV + 2: return SN_WOOD;
     case GLASS: case GLOW: return SN_GLASS;
     case WOOL: case TNT: case FIRE: return SN_CLOTH;
     }
@@ -4886,8 +5509,12 @@ static void attack_mob(Mob *m) {
 /* oyuncunun govdesi (x,y,z)'ye konacak blogun dolu kismiyla cakisiyor mu */
 static int body_in(const Ent *e, float hw, float h, int x, int y, int z, u8 b) {
     float q[6]; block_box(b, q);
-    return e->x + hw > x + q[0] && e->x - hw < x + q[3] && e->z + hw > z + q[2] && e->z - hw < z + q[5] &&
-           e->y + h > y + q[1] && e->y < y + q[4];
+    if (e->x + hw > x + q[0] && e->x - hw < x + q[3] && e->z + hw > z + q[2] && e->z - hw < z + q[5] &&
+        e->y + h > y + q[1] && e->y < y + q[4]) return 1;
+    if (block_box2(b, q))
+        return e->x + hw > x + q[0] && e->x - hw < x + q[3] && e->z + hw > z + q[2] && e->z - hw < z + q[5] &&
+               e->y + h > y + q[1] && e->y < y + q[4];
+    return 0;
 }
 static int look_dir4(void) { /* 0:+x 1:-x 2:+z 3:-z */
     float fx = -sinf(yaw), fz = -cosf(yaw);
@@ -4956,7 +5583,7 @@ static void place_block(const Ray *r) {
         sb(x, y, z, DOOR + dir); sb(x, y + 1, z, DOOR + 8 + dir);
         useLock = 1;
     } else {
-        u8 put = is_chest(id) ? CHEST + look_dir4() : id;
+        u8 put = is_chest(id) ? CHEST + look_dir4() : (is_stair(id) ? stair_id(stair_mat(id), look_dir4()) : id);
         int ok = inb(x, y, z) && pb != put && REPL(pb) && !(solid_b(put) && body_in(&pl, 0.3f, 1.8f, x, y, z, put));
         if (is_plant(put) && (is_water(pb) || !can_stay(put, gb(x, y - 1, z)))) ok = 0;
         if (!ok) return;
@@ -7501,7 +8128,7 @@ static void draw_clouds(void) {
 }
 static void outline(int x, int y, int z) {
     float q[6];
-    block_box(gb(x, y, z), q);
+    sel_box(gb(x, y, z), q);
     V3 *v = sceGuGetMemory(24 * sizeof(V3));
     static const int E[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
     int k = 0;
@@ -8063,12 +8690,16 @@ static float eye_clearance(float ex, float ey, float ez) {
             for (int x = cx - 1; x <= cx + 1; x++) {
                 u8 b = gb(x, y, z);
                 if (!solid_b(b)) continue;
-                float q[6]; block_box(b, q);
-                float dx = fmaxf(0, fmaxf(x + q[0] - ex, ex - x - q[3]));
-                float dy = fmaxf(0, fmaxf(y + q[1] - ey, ey - y - q[4]));
-                float dz = fmaxf(0, fmaxf(z + q[2] - ez, ez - z - q[5]));
-                float d = sqrtf(dx * dx + dy * dy + dz * dz);
-                if (d < best) best = d;
+                float qq[2][6]; int nbx = 1; block_box(b, qq[0]);
+                if (block_box2(b, qq[1])) nbx = 2;
+                for (int bi = 0; bi < nbx; bi++) {
+                    const float *q = qq[bi];
+                    float dx = fmaxf(0, fmaxf(x + q[0] - ex, ex - x - q[3]));
+                    float dy = fmaxf(0, fmaxf(y + q[1] - ey, ey - y - q[4]));
+                    float dz = fmaxf(0, fmaxf(z + q[2] - ez, ez - z - q[5]));
+                    float d = sqrtf(dx * dx + dy * dy + dz * dz);
+                    if (d < best) best = d;
+                }
             }
     return best;
 }
@@ -8166,7 +8797,7 @@ static void frame(float dt, float fps) {
             if (st > 9) st = 9;
             sceGuEnable(GU_BLEND); sceGuEnable(GU_TEXTURE_2D);
             box_tile = T_CRACK + st;
-            float q[6]; block_box(gb(brk_x, brk_y, brk_z), q);
+            float q[6]; sel_box(gb(brk_x, brk_y, brk_z), q);
             box(brk_x + (q[0] + q[3]) * .5f, brk_y + (q[1] + q[4]) * .5f, brk_z + (q[2] + q[5]) * .5f,
                 (q[3] - q[0]) * .5f + .005f, (q[4] - q[1]) * .5f + .005f, (q[5] - q[2]) * .5f + .005f, 0, 255, 255, 255);
             box_tile = -1;
@@ -8298,7 +8929,7 @@ static void init_palette(void) {
     npal = 0;
     for (int id = 1; id < NB; id++) {
         int hidden = (id > BED && id <= BED_LAST) || (id >= WFLOW && id <= CARROT_LAST) || (id > CHEST && id <= CHEST_LAST) ||
-                     (id > DOOR && id <= DOOR_LAST) || id == FRAME || is_hidden(id) || id == ALTAR || id == ZPORTAL;
+                     (id > DOOR && id <= DOOR_LAST) || (id >= STAIRV && id <= STAIRV_LAST) || id == FRAME || is_hidden(id) || id == ALTAR || id == ZPORTAL;
         if (is_block(id) && !hidden) pal[npal++] = id;
     }
     for (int id = 1; id < NB; id++) if (!is_block(id)) pal[npal++] = id;
