@@ -12,7 +12,7 @@ LIBS = -lpspgum -lpspgu -lpsppower -lpspaudio -lm -lpspdebug -lpspdisplay -lpspg
 LDFLAGS =
 
 PSP_FW_VERSION = 600
-PSP_LARGE_MEMORY = 1
+PSP_LARGE_MEMORY = 2
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_TITLE = MinerCraft
 
