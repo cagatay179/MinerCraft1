@@ -8935,7 +8935,7 @@ static void show_loading(void);
 #define NET_PORT 0x4D43
 #define NET_MAXP 4
 #define NET_LOG_MAX 8192
-#define NET_GROUP "MINERCRAFT"
+#define NET_GROUP "MINERCFT" /* adhoc grup adi en fazla 8 karakter */
 enum { NP_JOIN = 1, NP_WELCOME, NP_STATE, NP_BLOCK, NP_EDITS, NP_BYE, NP_READY };
 typedef struct __attribute__((packed)) { u16 x; u8 y; u16 z; u8 id; } NetEdit;
 typedef struct __attribute__((packed)) { u8 t, slot, dim, hotid, flags; float x, y, z, yaw, dayT; } NPState;
@@ -8954,6 +8954,8 @@ static NetEdit net_log[NET_LOG_MAX];
 static u32 net_nlog;
 static NetEdit net_recent[16]; static float net_recent_t[16]; static int net_nrecent; /* tekrar gonderilen son degisiklikler */
 static const char *titErr;
+static char titErrBuf[64];
+static int net_err(const char *msg, int code) { snprintf(titErrBuf, sizeof(titErrBuf), "%s [%08X]", msg, (unsigned)code); titErr = titErrBuf; return code; }
 
 static void net_send(const void *d, int len) {
     if (net_pdp >= 0) sceNetAdhocPdpSend(net_pdp, (unsigned char *)NET_BCAST, NET_PORT, (void *)d, len, 0, 1);
@@ -8967,24 +8969,30 @@ static int net_recv(u8 *src, void *buf, int cap) {
 static int net_count(void) { int n = 1; for (int i = 0; i < NET_MAXP; i++) if (i != net_slot && net_peer[i].on) n++; return n; }
 /* ag yiginini baslatir; 0 = basarili, aksi halde hata kodu (titErr ayarlanir) */
 static int net_init_adhoc(void) {
+    int r;
     if (sceWlanGetSwitchState() != 1) { titErr = "WLAN ANAHTARINI AC"; return -1; }
     sceUtilityLoadNetModule(PSP_NET_MODULE_COMMON);
     sceUtilityLoadNetModule(PSP_NET_MODULE_ADHOC);
-    if (sceNetInit(128 * 1024, 0x20, 4096, 0x20, 4096) < 0) { titErr = "AG BASLATILAMADI"; return -2; }
+    if ((r = sceNetInit(128 * 1024, 0x20, 4096, 0x20, 4096)) < 0) { net_err("AG BASLATILAMADI", r); return -2; }
     net_inited = 1;
-    if (sceNetAdhocInit() < 0) { titErr = "ADHOC BASLATILAMADI"; return -3; }
+    if ((r = sceNetAdhocInit()) < 0) { net_err("ADHOC BASLATILAMADI", r); return -3; }
     struct productStruct prod;
     memset(&prod, 0, sizeof(prod));
     memcpy(prod.product, "MINERCRFT", 9);
-    if (sceNetAdhocctlInit(0x2000, 0x20, &prod) < 0) { titErr = "ADHOC KONTROL HATASI"; return -4; }
-    if (sceNetAdhocctlConnect(NET_GROUP) < 0) { titErr = "GRUBA BAGLANILAMADI"; return -5; }
+    if ((r = sceNetAdhocctlInit(0x2000, 0x20, &prod)) < 0) { net_err("ADHOC KONTROL HATASI", r); return -4; }
+    if ((r = sceNetAdhocctlConnect(NET_GROUP)) < 0) { net_err("GRUBA BAGLANILAMADI", r); return -5; }
     int st = 0;
     for (int i = 0; i < 150 && st != 1; i++) { sceNetAdhocctlGetState(&st); if (st != 1) sceKernelDelayThread(100000); }
-    if (st != 1) { titErr = "GRUBA BAGLANILAMADI"; return -6; }
+    if (st != 1) { net_err("GRUP ZAMAN ASIMI, DURUM", st); return -6; }
     sceWlanGetEtherAddr(net_mac);
     net_pdp = sceNetAdhocPdpCreate(net_mac, NET_PORT, 0x4000, 0);
-    if (net_pdp < 0) { titErr = "SOKET ACILAMADI"; net_pdp = -1; return -7; }
+    if (net_pdp < 0) { net_err("SOKET ACILAMADI", net_pdp); net_pdp = -1; return -7; }
     return 0;
+}
+/* hata mesajini okunabilsin diye birkac saniye ekranda tutar */
+static void net_fail_screen(void) {
+    net_screen(titErr ? titErr : "BAGLANTI HATASI", "DEVAM ICIN BEKLE...");
+    sceKernelDelayThread(4000000);
 }
 static void net_stop(void) {
     if (net_pdp >= 0 && net_on) { NPSimple b = {NP_BYE, (u8)net_slot}; for (int i = 0; i < 3; i++) net_send(&b, sizeof(b)); sceKernelDelayThread(20000); }
@@ -9141,7 +9149,7 @@ static void net_update(float dt) {
 /* kurucu: yeni dunya + oda. 1 = basarili */
 static int net_start_host(void) {
     net_screen("LAN KURULUYOR...", "WLAN ANAHTARI ACIK OLMALI");
-    if (net_init_adhoc()) { net_stop(); return 0; }
+    if (net_init_adhoc()) { net_fail_screen(); net_stop(); return 0; }
     net_seed = (u32)time(NULL); mode = 1;
     show_loading();
     new_game(net_seed);
@@ -9152,7 +9160,7 @@ static int net_start_host(void) {
 /* katilimci: odayi bul, tohumu al, ayni dunyayi uret. 1 = basarili */
 static int net_start_join(void) {
     net_screen("OYUN ARANIYOR...", "O: IPTAL");
-    if (net_init_adhoc()) { net_stop(); return 0; }
+    if (net_init_adhoc()) { net_fail_screen(); net_stop(); return 0; }
     NPWelcome w; int got = 0;
     memset(&w, 0, sizeof(w));
     SceCtrlData pd;
