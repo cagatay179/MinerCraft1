@@ -108,6 +108,12 @@
 #include <pspgu.h>
 #include <pspgum.h>
 #include <pspiofilemgr.h>
+#include <pspnet.h>
+#include <pspnet_adhoc.h>
+#include <pspnet_adhocctl.h>
+#include <pspwlan.h>
+#include <psputility.h>
+#include <stddef.h>
 #include <psppower.h>
 #include <pspaudio.h>
 #include <stdio.h>
@@ -2500,6 +2506,9 @@ static void mark_box(int x0, int y0, int z0, int x1, int y1, int z1, int urgent)
                 if (urgent) s->urgent = 1;
             }
 }
+static int net_on, net_edit_hook; /* LAN: oyuncunun yaptigi blok degisiklikleri yayinlanir */
+static void net_on_block(int x, int y, int z, u8 b);
+static int net_count(void);
 static int sb_bg; /* 1: arka plan degisikligi (su, ekin); mesh butce icinde yenilenir */
 static void block_changed(int x, int y, int z, u8 was, u8 now);
 static void sb(int x, int y, int z, u8 b) {
@@ -2507,6 +2516,7 @@ static void sb(int x, int y, int z, u8 b) {
     int old = topy[x + WX * z];
     u8 was = world[IDX(x, y, z)];
     world[IDX(x, y, z)] = b;
+    if (net_edit_hook) net_on_block(x, y, z, b);
     update_top(x, z);
     int now = topy[x + WX * z];
     mark_box(x - 1, y - 1, z - 1, x + 1, y + 1, z + 1, !sb_bg);
@@ -8510,6 +8520,7 @@ static void draw_hud(float fps) {
     int hh = (int)(dayT * 24 + 6) % 24, mm = (int)(dayT * 24 * 60) % 60;
     snprintf(b, sizeof(b), "X%d Y%d Z%d  %02d:%02d  FPS %d", (int)pl.x, (int)pl.y, (int)pl.z, hh, mm, (int)(fps + 0.5f));
     ptext(4, 4, 1, 0xFFFFFFFF, b);
+    if (net_on) { char nb[32]; snprintf(nb, sizeof(nb), "LAN: %d OYUNCU", net_count()); ptext(SCR_W - 4 * (int)strlen(nb) - 4, 4, 1, 0xFF66FFFF, nb); }
     ptext(4, 12, 1, 0xFFAAFFAA, mode == 0 ? (flying ? "YARATICI - UCUYOR" : "YARATICI") : (flying ? "HAYATTA KALMA - UCUYOR" : "HAYATTA KALMA"));
     if (cur_dim) ptext(4, 28, 1, cur_dim == 2 ? 0xFF3366FF : (cur_dim == 3 ? 0xFFFF66CC : (LIGHTW ? 0xFF40DDFF : 0xFFDD77BB)), cur_dim == 2 ? "ZIGHER BOYUTU" : (cur_dim == 3 ? "VOID" : (LIGHTW ? "AYDINLIK DUNYA" : "KARANLIK DUNYA")));
     if (showInfo) {
@@ -8910,6 +8921,288 @@ static float eye_clearance(float ex, float ey, float ez) {
 }
 
 /* ---------------- ana dongu ---------------- */
+static void show_loading(void);
+/* ================= LAN / AD-HOC COK OYUNCULU =================
+ * PSP'ler arasi ad-hoc (WLAN) agi. Herkes ayni "grup"a baglanir, paketler PDP yayini (broadcast) ile gider.
+ *  - KUR: dunya tohumu (seed) ile yeni dunya acilir, JOIN isteklerine WELCOME ile cevap verilir (slot 0 = kurucu).
+ *  - KATIL: JOIN yayinlanir, WELCOME'dan tohum + mod alinir, ayni dunya yerelde uretilir (uretim tohumdan belirlidir).
+ *  - Oyuncu durumu 10 Hz gonderilir (konum, bakis, elindeki esya, boyut). Uzak oyuncular yumusatilarak cizilir.
+ *  - Oyuncunun kirdigi / koydugu bloklar yayinlanir (son 0.5 sn tekrar gonderilir: paket kaybina karsi).
+ *  - Sonradan katilana kurucu, yeryuzundeki tum blok degisikliklerinin kaydini gonderir.
+ * Senkronize OLMAYANLAR: yaratiklar, yere dusen esyalar, sandik icerikleri, diger boyutlar (her oyuncu kendi baskasini gorur). */
+#define NET_PORT 0x4D43
+#define NET_MAXP 4
+#define NET_LOG_MAX 8192
+#define NET_GROUP "MINERCRAFT"
+enum { NP_JOIN = 1, NP_WELCOME, NP_STATE, NP_BLOCK, NP_EDITS, NP_BYE, NP_READY };
+typedef struct __attribute__((packed)) { u16 x; u8 y; u16 z; u8 id; } NetEdit;
+typedef struct __attribute__((packed)) { u8 t, slot, dim, hotid, flags; float x, y, z, yaw, dayT; } NPState;
+typedef struct __attribute__((packed)) { u8 t, slot, dim, n; NetEdit e[16]; } NPBlock;
+typedef struct __attribute__((packed)) { u8 t, slot, mode, mac[6]; u32 seed, nedits; float dayT; } NPWelcome;
+typedef struct __attribute__((packed)) { u8 t, target, n; u32 start; NetEdit e[40]; } NPEdits;
+typedef struct __attribute__((packed)) { u8 t, slot; } NPSimple;
+typedef struct { int on, syncing, sync_pos, sync_pass; u8 mac[6], dim, hotid, flags; float x, y, z, yaw, px, py, pz, pyaw, spd, walk, last; } NetPeer;
+static NetPeer net_peer[NET_MAXP];
+static int net_host, net_slot, net_pdp = -1, net_applying, net_inited;
+static u8 net_mac[6];
+static u32 net_seed;
+static float net_t, net_age;
+static const u8 NET_BCAST[6] = {255, 255, 255, 255, 255, 255};
+static NetEdit net_log[NET_LOG_MAX];
+static u32 net_nlog;
+static NetEdit net_recent[16]; static float net_recent_t[16]; static int net_nrecent; /* tekrar gonderilen son degisiklikler */
+static const char *titErr;
+
+static void net_send(const void *d, int len) {
+    if (net_pdp >= 0) sceNetAdhocPdpSend(net_pdp, (unsigned char *)NET_BCAST, NET_PORT, (void *)d, len, 0, 1);
+}
+static int net_recv(u8 *src, void *buf, int cap) {
+    unsigned short port = 0;
+    int len = cap;
+    int r = sceNetAdhocPdpRecv(net_pdp, src, &port, buf, &len, 0, 1);
+    return (r >= 0 && len > 0) ? len : 0;
+}
+static int net_count(void) { int n = 1; for (int i = 0; i < NET_MAXP; i++) if (i != net_slot && net_peer[i].on) n++; return n; }
+/* ag yiginini baslatir; 0 = basarili, aksi halde hata kodu (titErr ayarlanir) */
+static int net_init_adhoc(void) {
+    if (sceWlanGetSwitchState() != 1) { titErr = "WLAN ANAHTARINI AC"; return -1; }
+    sceUtilityLoadNetModule(PSP_NET_MODULE_COMMON);
+    sceUtilityLoadNetModule(PSP_NET_MODULE_ADHOC);
+    if (sceNetInit(128 * 1024, 0x20, 4096, 0x20, 4096) < 0) { titErr = "AG BASLATILAMADI"; return -2; }
+    net_inited = 1;
+    if (sceNetAdhocInit() < 0) { titErr = "ADHOC BASLATILAMADI"; return -3; }
+    struct productStruct prod;
+    memset(&prod, 0, sizeof(prod));
+    memcpy(prod.product, "MINERCRFT", 9);
+    if (sceNetAdhocctlInit(0x2000, 0x20, &prod) < 0) { titErr = "ADHOC KONTROL HATASI"; return -4; }
+    if (sceNetAdhocctlConnect(NET_GROUP) < 0) { titErr = "GRUBA BAGLANILAMADI"; return -5; }
+    int st = 0;
+    for (int i = 0; i < 150 && st != 1; i++) { sceNetAdhocctlGetState(&st); if (st != 1) sceKernelDelayThread(100000); }
+    if (st != 1) { titErr = "GRUBA BAGLANILAMADI"; return -6; }
+    sceWlanGetEtherAddr(net_mac);
+    net_pdp = sceNetAdhocPdpCreate(net_mac, NET_PORT, 0x4000, 0);
+    if (net_pdp < 0) { titErr = "SOKET ACILAMADI"; net_pdp = -1; return -7; }
+    return 0;
+}
+static void net_stop(void) {
+    if (net_pdp >= 0 && net_on) { NPSimple b = {NP_BYE, (u8)net_slot}; for (int i = 0; i < 3; i++) net_send(&b, sizeof(b)); sceKernelDelayThread(20000); }
+    net_on = 0;
+    if (net_pdp >= 0) { sceNetAdhocPdpDelete(net_pdp, 0); net_pdp = -1; }
+    if (net_inited) {
+        sceNetAdhocctlDisconnect(); sceNetAdhocctlTerm(); sceNetAdhocTerm(); sceNetTerm();
+        sceUtilityUnloadNetModule(PSP_NET_MODULE_ADHOC); sceUtilityUnloadNetModule(PSP_NET_MODULE_COMMON);
+        net_inited = 0;
+    }
+    memset(net_peer, 0, sizeof(net_peer)); net_host = 0; net_nlog = 0; net_nrecent = 0;
+}
+static void net_screen(const char *a, const char *b) {
+    sceGuStart(GU_DIRECT, list);
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuClearColor(RGBA(20, 20, 30, 255));
+    sceGuClear(GU_COLOR_BUFFER_BIT);
+    sceGuDisable(GU_DEPTH_TEST); sceGuEnable(GU_BLEND);
+    logo(SCR_W / 2, 90, 5, 0xFF55FF55);
+    ctext(SCR_W / 2, 150, 2, 0xFFFFFFFF, a);
+    if (b) ctext(SCR_W / 2, 176, 1, 0xFFAAAAAA, b);
+    flush2d();
+    sceGuFinish(); sceGuSync(0, 0); sceDisplayWaitVblankStart(); sceGuSwapBuffers();
+}
+static void net_log_add(int x, int y, int z, u8 id) {
+    for (u32 k = net_nlog > 48 ? net_nlog - 48 : 0; k < net_nlog; k++) /* son kayitlarla ayniysa (tekrar gonderim) eklenmez */
+        if (net_log[k].x == (u16)x && net_log[k].y == (u8)y && net_log[k].z == (u16)z && net_log[k].id == id) return;
+    if (net_nlog < NET_LOG_MAX) { net_log[net_nlog].x = (u16)x; net_log[net_nlog].y = (u8)y; net_log[net_nlog].z = (u16)z; net_log[net_nlog].id = id; net_nlog++; }
+}
+/* yerel oyuncunun yaptigi blok degisikligi (sb icinden cagrilir) */
+static void net_on_block(int x, int y, int z, u8 b) {
+    if (!net_on || net_applying) return;
+    NPBlock p; memset(&p, 0, sizeof(p));
+    p.t = NP_BLOCK; p.slot = (u8)net_slot; p.dim = (u8)cur_dim; p.n = 1;
+    p.e[0].x = (u16)x; p.e[0].y = (u8)y; p.e[0].z = (u16)z; p.e[0].id = b;
+    net_send(&p, (int)offsetof(NPBlock, e) + (int)sizeof(NetEdit));
+    if (net_nrecent < 16) { net_recent[net_nrecent] = p.e[0]; net_recent_t[net_nrecent] = 0; net_nrecent++; }
+    if (cur_dim == 0) net_log_add(x, y, z, b);
+}
+static void net_apply_edit(const NetEdit *e) {
+    if (e->x >= WX || e->y >= WY || e->z >= WZ) return;
+    net_applying = 1;
+    sb(e->x, e->y, e->z, e->id);
+    net_applying = 0;
+}
+static void net_handle(const u8 *src, const u8 *d, int len) {
+    switch (d[0]) {
+    case NP_JOIN: {
+        if (!net_host) break;
+        int slot = -1;
+        for (int i = 1; i < NET_MAXP; i++) if (net_peer[i].on && !memcmp(net_peer[i].mac, src, 6)) { slot = i; break; }
+        if (slot < 0) for (int i = 1; i < NET_MAXP; i++) if (!net_peer[i].on) { slot = i; break; }
+        if (slot < 0) break; /* oda dolu */
+        if (!net_peer[slot].on) { memset(&net_peer[slot], 0, sizeof(NetPeer)); memcpy(net_peer[slot].mac, src, 6); net_peer[slot].on = 1; net_peer[slot].last = net_age; net_peer[slot].dim = 255; }
+        NPWelcome w; memset(&w, 0, sizeof(w));
+        w.t = NP_WELCOME; w.slot = (u8)slot; w.mode = (u8)mode; memcpy(w.mac, src, 6); w.seed = net_seed; w.nedits = net_nlog; w.dayT = dayT;
+        net_send(&w, sizeof(w));
+        break; }
+    case NP_READY:
+        if (net_host && len >= (int)sizeof(NPSimple) && d[1] < NET_MAXP && d[1] > 0) { NetPeer *p = &net_peer[d[1]]; p->syncing = 1; p->sync_pos = 0; p->sync_pass = 0; p->last = net_age; }
+        break;
+    case NP_EDITS:
+        if (len >= (int)offsetof(NPEdits, e) && d[1] == net_slot) {
+            const NPEdits *p = (const NPEdits *)d;
+            if (cur_dim == 0) { int n = (len - (int)offsetof(NPEdits, e)) / (int)sizeof(NetEdit); if (n > p->n) n = p->n; if (n > 40) n = 40; for (int i = 0; i < n; i++) net_apply_edit(&p->e[i]); }
+        }
+        break;
+    case NP_STATE:
+        if (len >= (int)sizeof(NPState)) {
+            const NPState *s = (const NPState *)d;
+            if (s->slot >= NET_MAXP || s->slot == net_slot) break;
+            NetPeer *p = &net_peer[s->slot];
+            if (!p->on) { memset(p, 0, sizeof(NetPeer)); p->on = 1; p->px = s->x; p->py = s->y; p->pz = s->z; p->pyaw = s->yaw; }
+            memcpy(p->mac, src, 6);
+            p->dim = s->dim; p->hotid = s->hotid; p->flags = s->flags; p->x = s->x; p->y = s->y; p->z = s->z; p->yaw = s->yaw; p->last = net_age;
+            if (s->slot == 0 && !net_host && cur_dim == 0 && timeMode == 0) dayT = s->dayT; /* kurucunun saati */
+        }
+        break;
+    case NP_BLOCK:
+        if (len >= (int)offsetof(NPBlock, e) + (int)sizeof(NetEdit)) {
+            const NPBlock *p = (const NPBlock *)d;
+            if (p->slot == net_slot || p->slot >= NET_MAXP) break;
+            int n = (len - (int)offsetof(NPBlock, e)) / (int)sizeof(NetEdit);
+            if (n > p->n) n = p->n;
+            if (n > 16) n = 16;
+            for (int i = 0; i < n; i++) {
+                if (net_host && p->dim == 0) net_log_add(p->e[i].x, p->e[i].y, p->e[i].z, p->e[i].id); /* kurucu kaydi tutar */
+                if (p->dim == cur_dim) net_apply_edit(&p->e[i]);
+            }
+        }
+        break;
+    case NP_BYE:
+        if (len >= (int)sizeof(NPSimple) && d[1] < NET_MAXP && d[1] != net_slot) { net_peer[d[1]].on = 0; }
+        break;
+    }
+}
+static float net_angdiff(float a, float b) { float d = fmodf(a - b + 3.14159265f, 6.2831853f); if (d < 0) d += 6.2831853f; return d - 3.14159265f; }
+static void net_update(float dt) {
+    if (!net_on) return;
+    net_age += dt;
+    u8 src[6], buf[512];
+    for (int n = 0; n < 48; n++) {
+        int len = net_recv(src, buf, sizeof(buf));
+        if (!len) break;
+        if (!memcmp(src, net_mac, 6)) continue;
+        net_handle(src, buf, len);
+    }
+    /* uzak oyuncularin yumusatilmasi, yuruyus animasyonu, zaman asimi */
+    for (int i = 0; i < NET_MAXP; i++) {
+        NetPeer *p = &net_peer[i];
+        if (!p->on || i == net_slot) continue;
+        if (net_age - p->last > (p->dim == 255 ? 40.0f : 8.0f)) { p->on = 0; continue; } /* dunya uretirken (dim 255) daha uzun beklenir */
+        float k = clampf(dt * 14.0f, 0, 1), ox = p->px, oz = p->pz;
+        p->px += (p->x - p->px) * k; p->py += (p->y - p->py) * k; p->pz += (p->z - p->pz) * k;
+        p->pyaw += net_angdiff(p->yaw, p->pyaw) * k;
+        float sp = sqrtf((p->px - ox) * (p->px - ox) + (p->pz - oz) * (p->pz - oz)) / (dt > 0.0001f ? dt : 0.0001f);
+        p->spd += (clampf(sp, 0, 6) - p->spd) * clampf(dt * 8.0f, 0, 1);
+        p->walk += dt * (2.0f + p->spd * 2.2f);
+    }
+    /* durum paketi: 10 Hz */
+    net_t += dt;
+    if (net_t >= 0.1f) {
+        net_t = 0;
+        NPState s; memset(&s, 0, sizeof(s));
+        s.t = NP_STATE; s.slot = (u8)net_slot; s.dim = (u8)cur_dim; s.hotid = inv[hot].id; s.flags = (u8)((sneak ? 1 : 0) | (flying ? 2 : 0));
+        s.x = pl.x; s.y = pl.y; s.z = pl.z; s.yaw = yaw; s.dayT = dayT;
+        net_send(&s, sizeof(s));
+        /* son 0.5 sn icindeki blok degisiklikleri tekrar gonderilir */
+        for (int i = 0; i < net_nrecent; i++) net_recent_t[i] += 0.1f;
+        int keep = 0;
+        for (int i = 0; i < net_nrecent; i++) if (net_recent_t[i] < 0.5f) { net_recent[keep] = net_recent[i]; net_recent_t[keep] = net_recent_t[i]; keep++; }
+        net_nrecent = keep;
+        if (net_nrecent) {
+            NPBlock p; memset(&p, 0, sizeof(p));
+            p.t = NP_BLOCK; p.slot = (u8)net_slot; p.dim = (u8)cur_dim; p.n = (u8)net_nrecent;
+            memcpy(p.e, net_recent, net_nrecent * sizeof(NetEdit));
+            net_send(&p, (int)offsetof(NPBlock, e) + net_nrecent * (int)sizeof(NetEdit));
+        }
+        /* kurucu: yeni katilanlara kayit akisi (2 tur) */
+        if (net_host)
+            for (int i = 1; i < NET_MAXP; i++) {
+                NetPeer *p2 = &net_peer[i];
+                if (!p2->on || !p2->syncing) continue;
+                NPEdits e; memset(&e, 0, sizeof(e));
+                e.t = NP_EDITS; e.target = (u8)i; e.start = (u32)p2->sync_pos;
+                int n = 0;
+                while (n < 40 && (u32)p2->sync_pos < net_nlog) e.e[n++] = net_log[p2->sync_pos++];
+                e.n = (u8)n;
+                if (n) net_send(&e, (int)offsetof(NPEdits, e) + n * (int)sizeof(NetEdit));
+                if ((u32)p2->sync_pos >= net_nlog) { p2->sync_pos = 0; if (++p2->sync_pass >= 2) p2->syncing = 0; }
+            }
+    }
+}
+/* kurucu: yeni dunya + oda. 1 = basarili */
+static int net_start_host(void) {
+    net_screen("LAN KURULUYOR...", "WLAN ANAHTARI ACIK OLMALI");
+    if (net_init_adhoc()) { net_stop(); return 0; }
+    net_seed = (u32)time(NULL); mode = 1;
+    show_loading();
+    new_game(net_seed);
+    memset(net_peer, 0, sizeof(net_peer)); net_nlog = 0; net_nrecent = 0; net_age = 0;
+    net_host = 1; net_slot = 0; net_on = 1;
+    return 1;
+}
+/* katilimci: odayi bul, tohumu al, ayni dunyayi uret. 1 = basarili */
+static int net_start_join(void) {
+    net_screen("OYUN ARANIYOR...", "O: IPTAL");
+    if (net_init_adhoc()) { net_stop(); return 0; }
+    NPWelcome w; int got = 0;
+    SceCtrlData pd;
+    for (int tries = 0; tries < 40 && !got; tries++) {
+        u8 j = NP_JOIN;
+        net_send(&j, 1);
+        for (int k = 0; k < 10 && !got; k++) {
+            u8 src[6], buf[512];
+            int len;
+            while ((len = net_recv(src, buf, sizeof(buf))) > 0) {
+                if (len >= (int)sizeof(NPWelcome) && buf[0] == NP_WELCOME && !memcmp(((NPWelcome *)buf)->mac, net_mac, 6)) { memcpy(&w, buf, sizeof(w)); got = 1; break; }
+            }
+            sceCtrlPeekBufferPositive(&pd, 1);
+            if (pd.Buttons & PSP_CTRL_CIRCLE) { titErr = "IPTAL EDILDI"; net_stop(); return 0; }
+            sceKernelDelayThread(50000);
+        }
+    }
+    if (!got) { titErr = "OYUN BULUNAMADI"; net_stop(); return 0; }
+    mode = w.mode ? 1 : 0; net_seed = w.seed;
+    show_loading();
+    new_game(net_seed);
+    dayT = w.dayT;
+    memset(net_peer, 0, sizeof(net_peer)); net_nrecent = 0; net_age = 0;
+    net_slot = w.slot; net_host = 0; net_on = 1;
+    NPSimple r = {NP_READY, (u8)net_slot};
+    for (int i = 0; i < 3; i++) net_send(&r, sizeof(r)); /* kurucu kayit akisini baslatir */
+    return 1;
+}
+/* uzak oyuncular: insan benzeri model, oyuncu basina farkli gomlek rengi */
+static void draw_remotes(void) {
+    static const u8 SHIRT[NET_MAXP][3] = {{60, 110, 220}, {220, 70, 70}, {70, 190, 90}, {230, 190, 50}};
+    if (!net_on) return;
+    for (int i = 0; i < NET_MAXP; i++) {
+        NetPeer *p = &net_peer[i];
+        if (!p->on || i == net_slot || p->dim != cur_dim || !in_view(p->px, p->py + 1, p->pz, 1.8f)) continue;
+        Mob m; memset(&m, 0, sizeof(m));
+        m.e.x = p->px; m.e.y = p->py; m.e.z = p->pz; m.yaw = p->pyaw;
+        part_k = 1.0f;
+        float sw = sinf(p->walk) * clampf(p->spd * 0.35f, 0, 1);
+        const u8 *c = SHIRT[i];
+        float sn = (p->flags & 1) ? -0.12f : 0;
+        part(&m, -0.12f, 0.36f + sn, sw * 0.22f, 0.11f, 0.36f, 0.12f, 52, 56, 130);
+        part(&m, 0.12f, 0.36f + sn, -sw * 0.22f, 0.11f, 0.36f, 0.12f, 52, 56, 130);
+        part(&m, 0, 1.05f + sn, 0, 0.25f, 0.34f, 0.14f, c[0], c[1], c[2]);
+        part(&m, -0.34f, 1.05f + sn, -sw * 0.18f, 0.09f, 0.34f, 0.10f, 224, 172, 128);
+        part(&m, 0.34f, 1.05f + sn, sw * 0.18f, 0.09f, 0.34f, 0.10f, 224, 172, 128);
+        part(&m, 0, 1.64f + sn, 0, 0.23f, 0.23f, 0.23f, 224, 172, 128);
+        part(&m, 0, 1.84f + sn, 0, 0.245f, 0.05f, 0.245f, 74, 48, 28);
+        part(&m, -0.09f, 1.66f + sn, 0.235f, 0.04f, 0.03f, 0.01f, 30, 40, 90);
+        part(&m, 0.09f, 1.66f + sn, 0.235f, 0.04f, 0.03f, 0.01f, 30, 40, 90);
+    }
+}
+
 #define VOID_VIEW 120.0f   /* VOID gorus mesafesi (adalar seyrek oldugu icin ucuz) */
 static void frame(float dt, float fps) {
     anim_water(gt);
@@ -8989,6 +9282,7 @@ static void frame(float dt, float fps) {
     draw_cave();
     draw_fallers();
     draw_mobs();
+    draw_remotes();
     draw_boss();
     draw_devil();
     draw_eon_world();
@@ -9085,14 +9379,14 @@ static void menu_action(void) {
     case MN_SAVE:
         if (fin.stage == 2 || eon.phase >= 1 || gold_on) { say("SIMDI KAYDEDILEMEZ!"); state = ST_PLAY; break; } /* dunya cokerken kayit alinmaz */
         say(save_world() ? "DUNYA KAYDEDILDI" : "KAYIT BASARISIZ"); state = ST_PLAY; break;
-    case MN_LOAD: show_loading(); sayw(load_world() ? "DUNYA YUKLENDI" : "KAYIT YUKLENEMEDI"); state = ST_PLAY; break;
-    case MN_NEW: show_loading(); new_game((u32)time(NULL)); state = ST_PLAY; sayw("YENI DUNYA"); break;
+    case MN_LOAD: if (net_on) net_stop(); show_loading(); sayw(load_world() ? "DUNYA YUKLENDI" : "KAYIT YUKLENEMEDI"); state = ST_PLAY; break;
+    case MN_NEW: if (net_on) net_stop(); show_loading(); new_game((u32)time(NULL)); state = ST_PLAY; sayw("YENI DUNYA"); break;
     case MN_QUIT: sceKernelExitGame(); break;
     }
 }
 
 static void title_frame(void) {
-    static const char *TN[4] = {"HAYATTA KALMA", "YARATICI MOD", "KAYITLI DUNYAYI YUKLE", "CIKIS"};
+    static const char *TN[6] = {"HAYATTA KALMA", "YARATICI MOD", "KAYITLI DUNYAYI YUKLE", "LAN: OYUN KUR", "LAN: OYUNA KATIL", "CIKIS"};
     static const u8 DECO[6] = {GRASS, TOOL(0, 3), TNT, WORKBENCH, TOOL(3, 3), CACTUS};
     sceGuStart(GU_DIRECT, list);
     sceGuDisable(GU_TEXTURE_2D); setup_tex();
@@ -9114,13 +9408,14 @@ static void title_frame(void) {
     }
     logo(SCR_W / 2, 32, 5, 0xFF55DDFF);
     ctext(SCR_W / 2, 72, 2, 0xFFFFFFFF, "PSP SURUMU");
-    rect(110, 94, 260, 98, RGBA(0, 0, 0, 125));
-    for (int i = 0; i < 4; i++) {
-        int y = 102 + i * 22;
-        if (i == titSel) rect(120, y - 4, 240, 19, RGBA(255, 255, 255, 70));
+    rect(110, 92, 260, 112, RGBA(0, 0, 0, 125));
+    for (int i = 0; i < 6; i++) {
+        int y = 98 + i * 17;
+        if (i == titSel) rect(120, y - 3, 240, 15, RGBA(255, 255, 255, 70));
         ctext(SCR_W / 2, y, 2, i == titSel ? 0xFF55FFFF : 0xFFFFFFFF, TN[i]);
     }
-    if (titMsg) ctext(SCR_W / 2, 196, 1, 0xFF3333CC, "KAYIT YUKLENEMEDI");
+    if (titMsg == 1) ctext(SCR_W / 2, 208, 1, 0xFF3333CC, "KAYIT YUKLENEMEDI");
+    else if (titMsg == 2 && titErr) ctext(SCR_W / 2, 208, 1, 0xFF3333CC, titErr);
     ctext(SCR_W / 2, SCR_H - 10, 1, 0xFFFFFFFF, "D-PAD: SEC   X: ONAY");
     flush2d();
     sceGuFinish(); sceGuSync(0, 0); sceDisplayWaitVblankStart(); sceGuSwapBuffers();
@@ -9170,6 +9465,7 @@ int main(void) {
         if (dt > 0.05f) dt = 0.05f;
         if (dt < 0.001f) dt = 0.001f;
         gt += dt;
+        net_update(dt);
 
         sceCtrlPeekBufferPositive(&pad, 1);
         u32 B = pad.Buttons, pr = B & ~prev;
@@ -9205,7 +9501,9 @@ int main(void) {
         switch (state) {
         case ST_PLAY:
             update_time(dt);
+            net_edit_hook = net_on;
             update_player(dt, &pad, pr);
+            net_edit_hook = 0;
             update_mobs(dt);
             boss_update(dt);
             update_items(dt);
@@ -9216,8 +9514,8 @@ int main(void) {
             finale_update(dt); /* portal cekirdekleri, dunyanin yikilisi, VOID ve Kara Seytan */
             break;
         case ST_TITLE:
-            if (pr & PSP_CTRL_UP) titSel = (titSel + 3) % 4;
-            if (pr & PSP_CTRL_DOWN) titSel = (titSel + 1) % 4;
+            if (pr & PSP_CTRL_UP) titSel = (titSel + 5) % 6;
+            if (pr & PSP_CTRL_DOWN) titSel = (titSel + 1) % 6;
             if (pr & PSP_CTRL_CROSS) {
                 titMsg = 0;
                 if (titSel <= 1) {
@@ -9227,6 +9525,10 @@ int main(void) {
                 } else if (titSel == 2) {
                     show_loading();
                     if (load_world()) { state = ST_PLAY; sayw("DUNYA YUKLENDI"); } else titMsg = 1;
+                } else if (titSel == 3) {
+                    if (net_start_host()) { state = ST_PLAY; sayw("LAN: OYUN KURULDU"); } else titMsg = 2;
+                } else if (titSel == 4) {
+                    if (net_start_join()) { state = ST_PLAY; sayw("LAN: OYUNA KATILDIN"); } else titMsg = 2;
                 } else sceKernelExitGame();
             }
             break;
@@ -9254,7 +9556,7 @@ int main(void) {
             break;
         case ST_END: /* Kara Seytan oldun: oyun bitti */
             end_t += dt;
-            if (end_t > 6.0f && (pr & PSP_CTRL_CROSS)) { state = ST_TITLE; titMsg = 0; }
+            if (end_t > 6.0f && (pr & PSP_CTRL_CROSS)) { if (net_on) net_stop(); state = ST_TITLE; titMsg = 0; }
             break;
         case ST_INV:
             if (pr & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) invTab = !invTab;
