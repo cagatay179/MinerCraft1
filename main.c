@@ -4453,8 +4453,10 @@ static void lw_bridges(void) {
     for (int p = 0; p < nb; p++) {
         int c = bc_[p], px = bi_[p] % WX, pz = bi_[p] / WX;
         if (c < 1) continue;
-        if (px < bx0[c]) bx0[c] = px; if (px > bx1[c]) bx1[c] = px;
-        if (pz < bz0[c]) bz0[c] = pz; if (pz > bz1[c]) bz1[c] = pz;
+        if (px < bx0[c]) bx0[c] = px;
+        if (px > bx1[c]) bx1[c] = px;
+        if (pz < bz0[c]) bz0[c] = pz;
+        if (pz > bz1[c]) bz1[c] = pz;
     }
     for (int a = 1; a <= nc; a++)
         for (int b = a + 1; b <= nc; b++) {
@@ -4515,7 +4517,7 @@ static void lw_flat(int x0, int z0, int x1, int z1, int base) {
     for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) lw_flat_cell(x, z, base);
 }
 /* tarla: ortada sulama kanali, iki yaninda sulanmis tarla; bir yanda bugday, diger yanda havuc */
-static void lw_farm(int fx, int fz, int rot, int flip) {
+static void __attribute__((unused)) lw_farm(int fx, int fz, int rot, int flip) {
     int hw = rot ? 3 : 4, hd = rot ? 4 : 3, base = LW_BASE;
     for (int dz = -hd; dz <= hd; dz++)
         for (int dx = -hw; dx <= hw; dx++) {
@@ -9152,6 +9154,7 @@ static int net_start_join(void) {
     net_screen("OYUN ARANIYOR...", "O: IPTAL");
     if (net_init_adhoc()) { net_stop(); return 0; }
     NPWelcome w; int got = 0;
+    memset(&w, 0, sizeof(w));
     SceCtrlData pd;
     for (int tries = 0; tries < 40 && !got; tries++) {
         u8 j = NP_JOIN;
