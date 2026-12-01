@@ -8970,7 +8970,8 @@ static int net_count(void) { int n = 1; for (int i = 0; i < NET_MAXP; i++) if (i
 /* ag yiginini baslatir; 0 = basarili, aksi halde hata kodu (titErr ayarlanir) */
 static int net_init_adhoc(void) {
     int r;
-    if (sceWlanGetSwitchState() != 1) { titErr = "WLAN ANAHTARINI AC"; return -1; }
+    { int sw = sceWlanGetSwitchState(), pw = sceWlanDevIsPowerOn(); /* biri bile acik diyorsa devam et */
+      if (sw != 1 && pw != 1) { net_err("WLAN KAPALI", (sw << 4) | (pw & 15)); return -1; } }
     sceUtilityLoadNetModule(PSP_NET_MODULE_COMMON);
     sceUtilityLoadNetModule(PSP_NET_MODULE_ADHOC);
     if ((r = sceNetInit(128 * 1024, 0x20, 4096, 0x20, 4096)) < 0) { net_err("AG BASLATILAMADI", r); return -2; }
