@@ -8989,6 +8989,7 @@ static int net_init_adhoc(void) {
     if (net_pdp < 0) { net_err("SOKET ACILAMADI", net_pdp); net_pdp = -1; return -7; }
     return 0;
 }
+static void net_screen(const char *a, const char *b);
 /* hata mesajini okunabilsin diye birkac saniye ekranda tutar */
 static void net_fail_screen(void) {
     net_screen(titErr ? titErr : "BAGLANTI HATASI", "DEVAM ICIN BEKLE...");
