@@ -2417,7 +2417,7 @@ static void anim_water(float t) {
         for (int x = 0; x < 16; x++) {
             float w = sinf(2 * y * k + sinf(x * k + t * 1.3f) * 1.7f + t * 1.8f) * 0.75f + sinf(2 * x * k - t * 1.1f + y * k) * 0.25f;
             float m = 0.90f + w * 0.08f + tz(T_WATER, x, y) * 0.04f + (w > 0.78f ? 0.16f : 0);
-            u32 c = col3(46, 90, 215, m, 255);
+            u32 c = LIGHTW ? col3(44, 168, 226, m, 255) : col3(46, 90, 215, m, 255); /* aydinlik dunyada turkuaz deniz */
             int bx = ((T_WATER & 7) * 16 + x) * 4, by = (T_WATER >> 3) * 16 + y;
             int idx = ((by / 8) * (ATW * 4 / 16) + bx / 16) * 128 + (by % 8) * 16 + (bx % 16);
             memcpy(o + idx, &c, 4);
@@ -3095,9 +3095,29 @@ static void col_info(int x, int z, int *oh, int *osurf) {
     if (h > 56) h = 56;
     *oh = h; *osurf = surf;
 }
+/* magara gurultusu kafes degerleri (hf) onbellegi: vn3 ile birebir ayni sonuc, ama sekiz karma yerine tablo okunur */
+static float cave_t[2][16 * 9 * 16];
+static void cave_tab_init(void) {
+    static const int O[2][3] = {{0, 0, 0}, {43, 17, 91}};
+    for (int f = 0; f < 2; f++)
+        for (int iz = 0; iz < 16; iz++)
+            for (int iy = 0; iy < 9; iy++)
+                for (int ix = 0; ix < 16; ix++) cave_t[f][(iz * 9 + iy) * 16 + ix] = hf(O[f][0] + ix, O[f][1] + iy, O[f][2] + iz);
+}
+static float vn3t(const float *t, int ox, int oy, int oz, float x, float y, float z) {
+    int ix = (int)floorf(x), iy = (int)floorf(y), iz = (int)floorf(z);
+    int a = ix - ox, b = iy - oy, c = iz - oz;
+    if (a < 0 || a > 14 || b < 0 || b > 7 || c < 0 || c > 14) return vn3(x, y, z); /* tablo disi: dogrudan hesapla */
+    float fx = sm(x - ix), fy = sm(y - iy), fz = sm(z - iz);
+    const float *p = t + (c * 9 + b) * 16 + a;
+    float c00 = lerp(p[0], p[1], fx), c10 = lerp(p[16], p[17], fx);
+    float c01 = lerp(p[144], p[145], fx), c11 = lerp(p[160], p[161], fx);
+    return lerp(lerp(c00, c10, fy), lerp(c01, c11, fy), fz);
+}
 static void gen_world(u32 sd) {
     seed = sd; rngs = sd ^ 0x9E3779B9u;
     memset(world, 0, NW);
+    cave_tab_init();
     make_layout();
     for (int z = 0; z < WZ; z++)
         for (int x = 0; x < WX; x++) {
@@ -3110,9 +3130,11 @@ static void gen_world(u32 sd) {
                 else if (y < h - 3) {
                     b = STONE;
                     if (y > 3 && y < h - 1) {
-                        float c1 = vn3(x * 0.07f, y * 0.1f, z * 0.07f);
-                        float c2 = vn3(x * 0.07f + 43, y * 0.1f + 17, z * 0.07f + 91);
-                        if (fabsf(c1 - 0.5f) < 0.055f && fabsf(c2 - 0.5f) < 0.055f) b = AIR;
+                        float c1 = vn3t(cave_t[0], 0, 0, 0, x * 0.07f, y * 0.1f, z * 0.07f);
+                        if (fabsf(c1 - 0.5f) < 0.055f) { /* ikinci gurultu yalnizca ilki uygunsa hesaplanir */
+                            float c2 = vn3t(cave_t[1], 43, 17, 91, x * 0.07f + 43, y * 0.1f + 17, z * 0.07f + 91);
+                            if (fabsf(c2 - 0.5f) < 0.055f) b = AIR;
+                        }
                     }
                     if (b == STONE) {
                         u32 r = rnd() % 1000;
@@ -4264,11 +4286,12 @@ static void gen_dark(void) {
     world = worlds[0];
 }
 /* ---- AYDINLIK DUNYA: DUNYA CEKIRDEGI karanlik dunya portalina atilinca karanlik dunyanin (worlds[1]) yerine gecer ----
- * Hep gunduz. Dunyanin ~%75'i su. Kara: (1) yalnizca magara kapisinin bulundugu kuzey dag (~%4),
- * (2) kapinin onundeki baslangic adasi, (3) bir suru buyuk / kucuk ada.
+ * Hep gunduz, turkuaz deniz. Dunyanin ~%60-65'i su. Kara: (1) magara kapisinin bulundugu kuzey dag, (2) kapinin onundeki baslangic adasi,
+ * (3) buyuk ada + bir dizi orta / buyuk ada. Kiyilar alan buruklugu ile dogal kivrilir: degisken genislikte kumsal + kumullar + palmiye,
+ * kayalik / ucurumlu kiyilar, turkuaz kum bankalari, kum adaciklari, ic kesimde tepeler, ormanlar ve tatli su golleri, tahta iskeleler.
  * Buyuk adalarda tahta / tas merdivenli, catili koyler (ev, kuyu, yol, fener); her adada sulama kanalli bugday + havuc tarlalari.
  * Magara kapisi / portal yeryuzundekiyle AYNI yerde durur, boss arenasi yoktur. */
-#define LW_LAND_PCT 0.255f   /* hedef kara orani (dag dahil): su ~%75 */
+#define LW_LAND_PCT 0.42f    /* hedef kara orani (dag dahil): su ~%58; buyuk, dolu adalar + genis deniz */
 #define LW_MAXB 80
 #define LW_MAXFARMS 240
 #define LW_MAXVIL 8
@@ -4285,17 +4308,50 @@ static int lw_vx[LW_MAXVIL], lw_vz[LW_MAXVIL], lw_nv;
 static float lw_mrx = 66.0f, lw_mrz = 34.0f; /* dag elipsinin yaricaplari */
 static float lw_mtn(int x, int z) {
     float dx = (x - cave.x) / lw_mrx, dz = z / lw_mrz;
-    float d = sqrtf(dx * dx + dz * dz) + (fbm2(x * 0.045f + 811, z * 0.045f + 377) - 0.5f) * 0.55f;
+    float r = sqrtf(dx * dx + dz * dz);
+    if (r > 1.3f) return 0; /* elipsin cok disinda: gurultu dagi olusturamaz */
+    float d = r + (fbm2(x * 0.045f + 811, z * 0.045f + 377) - 0.5f) * 0.55f;
     float t = 1.0f - d;
     if (t <= 0) return 0;
     if (t > 1) t = 1;
     if (z > cave.z) t *= clampf((abs(x - cave.x) - 6) / 8.0f, 0, 1);
     return t;
 }
+/* alan buruklugu: 4 hucrelik izgarada hesaplanir, aradaki hucrelerde dogrusal ara deger (ucuz); ince gurultu hucre basina bir kez onbellege alinir */
+static float lw_wgx[49 * 49], lw_wgz[49 * 49];
+static signed char lw_nzc[WX * WZ]; /* -128: henuz hesaplanmadi */
+static void lw_warp_init(void) {
+    for (int gz = 0; gz < 49; gz++)
+        for (int gx = 0; gx < 49; gx++) {
+            lw_wgx[gx + 49 * gz] = (fbm2(gx * 4 * 0.032f + 23.1f, gz * 4 * 0.032f + 41.7f) - 0.5f) * 26.0f;
+            lw_wgz[gx + 49 * gz] = (fbm2(gx * 4 * 0.032f + 147.3f, gz * 4 * 0.032f + 51.9f) - 0.5f) * 26.0f;
+        }
+    memset(lw_nzc, -128, sizeof(lw_nzc));
+}
+static void lw_wp(int x, int z, float *ox, float *oz) {
+    int gx = x >> 2, gz = z >> 2, i0 = gx + 49 * gz;
+    float fx = (x & 3) * 0.25f, fz = (z & 3) * 0.25f;
+    *ox = lerp(lerp(lw_wgx[i0], lw_wgx[i0 + 1], fx), lerp(lw_wgx[i0 + 49], lw_wgx[i0 + 50], fx), fz);
+    *oz = lerp(lerp(lw_wgz[i0], lw_wgz[i0 + 1], fx), lerp(lw_wgz[i0 + 49], lw_wgz[i0 + 50], fx), fz);
+}
+static float lw_nzv(int x, int z) {
+    signed char c = lw_nzc[x + WX * z];
+    if (c == -128) {
+        float v = (fbm2(x * 0.07f + 31.7f, z * 0.07f + 17.3f) - 0.5f) * 0.5f + (vn2(x * 0.17f + 5.1f, z * 0.17f + 9.7f) - 0.5f) * 0.16f;
+        int q = (int)(v * 300.0f);
+        c = (signed char)(q < -127 ? -127 : (q > 127 ? 127 : q));
+        lw_nzc[x + WX * z] = c;
+    }
+    return c * (1.0f / 300.0f);
+}
 static float lw_blobf(const LwBlob *b, int x, int z, int id) {
-    float dx = x - b->cx, dz = z - b->cz;
+    /* dogal kiyi: koordinatlar genis olcekli gurultuyle oynatilir (alan buruklugu) -> koylar, burunlar, yarimadalar;
+     * elips / daire gorunmez. Ince gurultu kiyiyi tirtiklandirir. Tum adalar ayni alani paylasir (birlesen adalar tutarli) */
+    float ox, oz;
+    lw_wp(x, z, &ox, &oz);
+    float dx = x + ox - b->cx, dz = z + oz - b->cz;
     float u = (dx * b->ca + dz * b->sa) / b->rx, v = (-dx * b->sa + dz * b->ca) / b->rz;
-    float nz = fbm2(x * 0.075f + id * 31.7f, z * 0.075f + id * 17.3f) - 0.5f;
+    float nz = lw_nzv(x, z);
     float f = 1.0f - sqrtf(u * u + v * v);
     if (b->type == 1) { /* yarim ay: ic cember oyulur, +u yonune acik koy */
         float ix = u - 0.55f, inner = sqrtf(ix * ix + v * v) - 0.62f;
@@ -4309,14 +4365,14 @@ static float lw_blobf(const LwBlob *b, int x, int z, int id) {
             if (ft > f) f = ft;
         }
     }
-    return f + nz * 0.55f;
+    return f + nz;
 }
 static void lw_add_blob(float cx, float cz, float rx, float rz, float ang, int type) {
     if (lw_nb >= LW_MAXB) return;
     int id = lw_nb++;
     LwBlob *b = &lw_b[id];
     b->cx = cx; b->cz = cz; b->rx = rx; b->rz = rz; b->ca = cosf(ang); b->sa = sinf(ang); b->type = type;
-    float R = fmaxf(rx, rz) * (type == 2 ? 2.7f : 1.4f) + 2;
+    float R = fmaxf(rx, rz) * (type == 2 ? 2.7f : 1.4f) + 18; /* + alan buruklugu payi */
     for (int z = (int)(cz - R); z <= (int)(cz + R); z++)
         for (int x = (int)(cx - R); x <= (int)(cx + R); x++) {
             if (x < 5 || z < 5 || x >= WX - 5 || z >= WZ - 5) continue; /* dunya kenarinda hep deniz */
@@ -4359,10 +4415,12 @@ static void lw_cull_specks(void) { /* cok kucuk kara parcalari (tek tas) suya do
 #define LW_BRIDGE 15
 static void lw_bridges(void) {
     static int comp[WX * WZ], bi_[8192], bc_[8192];
+    static int bx0[1024], bx1[1024], bz0[1024], bz1[1024]; /* parca basina kiyi noktalarinin sinir kutusu: uzak parcalar hic karsilastirilmaz */
     memset(comp, 0, sizeof(comp));
     int nc = 0;
     for (int s0 = 0; s0 < WX * WZ; s0++) {
         if (lw_wat[s0] || comp[s0]) continue;
+        if (nc >= 1023) break;
         nc++;
         int hd = 0, tl = 0;
         lw_q2[tl++] = s0; comp[s0] = nc;
@@ -4381,8 +4439,17 @@ static void lw_bridges(void) {
             if (lw_wat[i] || nb >= 8192) continue;
             if (lw_wat[i - 2] || lw_wat[i + 2] || lw_wat[i - 2 * WX] || lw_wat[i + 2 * WX]) { bi_[nb] = i; bc_[nb] = comp[i]; nb++; }
         }
+    for (int c = 1; c <= nc; c++) { bx0[c] = bz0[c] = 100000; bx1[c] = bz1[c] = -100000; }
+    for (int p = 0; p < nb; p++) {
+        int c = bc_[p], px = bi_[p] % WX, pz = bi_[p] / WX;
+        if (c < 1) continue;
+        if (px < bx0[c]) bx0[c] = px; if (px > bx1[c]) bx1[c] = px;
+        if (pz < bz0[c]) bz0[c] = pz; if (pz > bz1[c]) bz1[c] = pz;
+    }
     for (int a = 1; a <= nc; a++)
         for (int b = a + 1; b <= nc; b++) {
+            if (bx0[a] > bx1[a] || bx0[b] > bx1[b]) continue;
+            if (bx0[a] - bx1[b] > LW_BRIDGE || bx0[b] - bx1[a] > LW_BRIDGE || bz0[a] - bz1[b] > LW_BRIDGE || bz0[b] - bz1[a] > LW_BRIDGE) continue;
             int best = LW_BRIDGE * LW_BRIDGE + 1, pa = -1, pb = -1;
             for (int p = 0; p < nb; p++) {
                 if (bc_[p] != a) continue;
@@ -4416,7 +4483,7 @@ static int lw_ok_pad(int x0, int z0, int x1, int z1) {
         for (int x = x0; x <= x1; x++) {
             if (x < 3 || z < 3 || x >= WX - 3 || z >= WZ - 3) return 0;
             int i = x + WX * z;
-            if (lw_wat[i] || lw_res[i] || hmap[i] < SEA + 1 || hmap[i] > SEA + 4) return 0;
+            if (lw_wat[i] || lw_res[i] || hmap[i] < SEA + 1 || hmap[i] > SEA + 4 || world[IDX(x, hmap[i], z)] != GRASS) return 0; /* kum / kaya / goletlere ev yapilmaz */
         }
     return 1;
 }
@@ -4617,6 +4684,116 @@ static void lw_raise_mountain(void) {
             hmap[i] = (u8)top;
         }
 }
+/* ---- aydinlik dunya: dogal kiyilar, plajlar, kayaliklar, kum bankalari, kum adaciklari, goller, iskeleler, palmiyeler ---- */
+/* kayalik kiyi bolgeleri: kumsal yok, kiyi diktir ve su hizla derinlesir */
+static int lw_rocky(int x, int z) { return fbm2(x * 0.045f + 5000, z * 0.045f + 5000) > 0.635f; }
+/* (x,z) sutununun yuksekligi ve ust blogu: kara (kumsal / kayalik / cim / tepe / gol) ve deniz tabani (sig raf, kum bankasi, adacik, derin deniz) */
+static void lw_col(int x, int z, int i, int *oh, u8 *otop) {
+    int h;
+    u8 top;
+    if (!lw_wat[i]) {
+        float dw = DFLT(lw_dwf[i]);
+        int rocky = dw <= 16.0f && lw_rocky(x, z); /* gurultuler yalnizca gerektigi yerde hesaplanir */
+        float hv = 0;
+        if (dw > 6.0f) {
+            float hill = fbm2(x * 0.028f + 1100, z * 0.028f + 1100);
+            hv = clampf((hill - 0.54f) / 0.2f, 0, 1); hv = hv * hv * (3 - 2 * hv);
+        }
+        float g = clampf((dw - 6.0f) / 14.0f, 0, 1);                       /* tepeler kiyidan uzakta baslar */
+        int inland = SEA + 2 + (int)(hv * g * 7.0f + 0.5f);                /* duz cayirlar + yumusak tepeler */
+        h = inland; top = GRASS;
+        if (rocky) { /* kayalik kiyi: dik yukselen kaya, ice dogru yumusakca cayira iner */
+            float rise = SEA + 1 + fminf(dw, 6.0f) * 0.75f;
+            float k = clampf((dw - 6.0f) / 10.0f, 0, 1); k = k * k * (3 - 2 * k);
+            h = (int)(rise + ((float)inland - rise) * k + 0.5f);
+            top = dw <= 4.5f ? (dw <= 1.7f ? GRAVEL : STONE) : GRASS;
+            if (top == GRASS && dw < 8.0f && hf(x, 3, z) < 0.3f) top = STONE; /* serpilmis kayalar */
+        } else if (dw <= 7.5f) {
+            float bw = clampf(2.5f + (fbm2(x * 0.06f + 6000, z * 0.06f + 6000) - 0.35f) * 11.0f, 1.8f, 7.5f); /* kumsal genisligi kiyi boyunca degisir */
+            if (dw <= bw) { /* kumsal: sudan yavasca yukselir, arkada kumullar */
+                h = SEA + 1 + (dw > 2.2f ? 1 : 0);
+                if (dw > 3.0f && fbm2(x * 0.09f + 6500, z * 0.09f + 6500) > 0.62f) h++;
+                top = SAND;
+            }
+        } else if (dw > 11.0f && hv < 0.05f) { /* ic kesimde kucuk tatli su golleri, kum kenarli */
+            float p = fbm2(x * 0.05f + 7000, z * 0.05f + 7000);
+            if (p > 0.70f) { h = SEA - 2; top = SAND; }
+            else if (p > 0.675f) { h = SEA - 1; top = SAND; }
+            else if (p > 0.655f) { h = SEA + 1; top = SAND; }
+        }
+        if (h >= SEA + 8 && top == GRASS && hf(x, 4, z) < 0.5f) top = STONE; /* yuksek tepelerde acik kaya */
+    } else {
+        float dl = DFLT(lw_dlf[i]);
+        int rocky = lw_rocky(x, z);
+        float depth = 1.0f;
+        if (dl >= 1.5f) depth = 1.0f + (rocky ? 2.3f : 1.45f) * sqrtf(dl - 1.0f) + (fbm2(x * 0.06f + 11, z * 0.06f + 5) - 0.5f) * 2.4f;
+        if (depth < 1.0f) depth = 1.0f;
+        if (depth > 14.0f) depth = 14.0f;                                   /* acik denizde ~14 blok derinlik */
+        int d = (int)(depth + 0.5f);
+        h = SEA - d; top = SAND;
+        if (!rocky && dl > 3.0f && dl < 24.0f) {
+            float shoal = fbm2(x * 0.06f + 9000, z * 0.06f + 9000);
+            if (shoal > 0.64f) {                                            /* turkuaz kum bankalari */
+                int sd = 1 + (int)((0.74f - shoal) * 14.0f);
+                if (sd < 1) sd = 1;
+                if (sd < d) { d = sd; h = SEA - d; }
+            }
+            if (dl > 4.0f && dl < 20.0f && shoal > 0.755f) { h = SEA + 1; top = SAND; } /* kum adaciklari */
+        }
+        if (d >= 5 && h < SEA && vn2(x * 0.13f + 91, z * 0.13f + 91) > 0.7f) top = GRAVEL;
+    }
+    *oh = h; *otop = top;
+}
+static void lw_putair(int x, int y, int z, u8 b) { if (inb(x, y, z) && world[IDX(x, y, z)] == AIR) world[IDX(x, y, z)] = b; }
+/* palmiye: hafif egri govde, ustte yildiz seklinde sarkan yapraklar */
+static void lw_palm(int x, int h, int z) {
+    int th = 5 + (int)(rnd() % 3), lx = 0, lz = 0, r = (int)(rnd() % 4);
+    if (r == 0) lx = 1; else if (r == 1) lx = -1; else if (r == 2) lz = 1; else lz = -1;
+    if (h + th + 3 >= WY || x < 5 || z < 5 || x >= WX - 5 || z >= WZ - 5) return;
+    int tx = x, tz = z;
+    for (int k = 1; k <= th; k++) {
+        if (k == th / 2 + 1 || k == th - 1) { tx += lx; tz += lz; }
+        lw_put(tx, h + k, tz, LOG);
+    }
+    int ty = h + th;
+    lw_putair(tx, ty + 1, tz, LEAVES);
+    for (int d = 1; d <= 3; d++) {
+        int yy = d >= 3 ? ty : ty + 1; /* uclar sarkar */
+        lw_putair(tx + d, yy, tz, LEAVES); lw_putair(tx - d, yy, tz, LEAVES);
+        lw_putair(tx, yy, tz + d, LEAVES); lw_putair(tx, yy, tz - d, LEAVES);
+    }
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2) { lw_putair(tx + sx, ty + 1, tz + sz, LEAVES); lw_putair(tx + 2 * sx, ty, tz + 2 * sz, LEAVES); }
+}
+/* iskele: kumsaldan denize uzanan tahta yol, direkler ve ucunda fener. (sx,sz) kiyi kumsal hucresi, (dx,dz) denize dogru eksen yonu.
+ * Denize uygun degilse 0 verir, yaparsa 1 */
+static int lw_dock(int sx, int sz, int dx, int dz) {
+    int len = 9 + (int)(rnd() % 4), px = dz, pz = dx; /* px,pz: yan yon */
+    for (int k = 1; k <= len + 2; k++)
+        for (int l = -2; l <= 2; l++) {
+            int x = sx + dx * k + px * l, z = sz + dz * k + pz * l;
+            if (x < 8 || z < RIM_W + 8 || x >= WX - 8 || z >= WZ - 8) return 0;
+            int i = x + WX * z;
+            if (!lw_wat[i] || lw_res[i] || hmap[i] > SEA - 1) return 0;
+        }
+    for (int k = 0; k <= len; k++) {
+        int wide = k >= len - 1 ? 2 : 1; /* uc platform daha genis */
+        for (int l = -wide; l <= wide; l++) {
+            int x = sx + dx * k + px * l, z = sz + dz * k + pz * l;
+            if (k == 0 && l != 0 && lw_res[x + WX * z]) continue;
+            for (int y = SEA + 2; y <= SEA + 4; y++) lw_put(x, y, z, AIR);
+            lw_put(x, SEA + 1, z, PLANKS);
+            lw_res[x + WX * z] = 5;
+            if (k > 0 && (k % 3 == 0 || k == len) && (l == -wide || l == wide)) { /* direkler denizin dibine iner */
+                for (int y = hmap[x + WX * z] + 1; y <= SEA; y++) lw_put(x, y, z, LOG);
+                lw_put(x, SEA + 2, z, LOG);
+            }
+        }
+    }
+    lw_put(sx + dx * len + px * 2, SEA + 3, sz + dz * len + pz * 2, GLOW);  /* uc fenerler */
+    lw_put(sx + dx * len - px * 2, SEA + 3, sz + dz * len - pz * 2, GLOW);
+    return 1;
+}
 static void gen_light(void) {
     u32 keep_rng = rngs;
     u8 *keepw = world;
@@ -4625,8 +4802,9 @@ static void gen_light(void) {
     rngs ^= 0x7F4A7C15u;
     memset(lw_res, 0, sizeof(lw_res));
     lw_nb = 0; lw_land = 0; lw_nv = 0;
+    lw_warp_init();
     lw_mrx = (cave.x > 40 && cave.x < WX - 41) ? 66.0f : 82.0f; lw_mrz = 34.0f; /* kose kapisinda dag duvara dayanir: daha genis */
-    /* 1) kara / su maskesi: dag + baslangic adasi + buyuk adalar + kucuk adalar */
+    /* 1) kara / su maskesi: dag + baslangic adasi + buyuk ada + orta boy adalar. Kiyilar alan buruklugu ile dogal kivrilir */
     for (int z = 0; z < WZ; z++)
         for (int x = 0; x < WX; x++) {
             int i = x + WX * z;
@@ -4635,28 +4813,30 @@ static void gen_light(void) {
             lw_n[i] = t > 0 ? 0.3f + t : -1.0f;
             if (t > 0) lw_land++;
         }
-    lw_add_blob(clampf((float)cave.x, 30.0f, (float)(WX - 31)), cave.z + 26.0f, 25.0f, 19.0f, 0.0f, 0); /* kapinin onundeki baslangic adasi */
-    /* tek BUYUK ada: uzun, kivrimli; buyuk koy burada */
-    int nbig = 0, big_end;
-    for (int t = 0; t < 20000 && nbig < 1; t++) {
-        float rx = 36 + rndf() * 6, rz = 18 + rndf() * 4, ang = 0;
-        float cx = 40 + rndf() * (WX - 80), cz = 100 + rndf() * (WZ - 130); /* baslangic adasindan uzak, guneyde */
-        ang = atan2f(cz - cave.z, cx - cave.x) + (rndf() - 0.5f) * 0.9f; /* kuyruk baslangic adasindan uzaga uzanir */
-        float tx = cx + cosf(ang) * rx * 2.3f, tz2 = cz + sinf(ang) * rx * 2.3f;
-        if (tx < 12 || tx > WX - 12 || tz2 < 12 || tz2 > WZ - 12) continue;
-        if (!lw_far(cx, cz, rx * 1.2f, 10)) continue;
-        lw_add_blob(cx, cz, rx, rz, ang, 2);
-        nbig++;
+    lw_add_blob(clampf((float)cave.x, 32.0f, (float)(WX - 33)), cave.z + 28.0f, 27.0f, 20.0f, 0.0f, 0); /* kapinin onundeki baslangic adasi */
+    /* tek BUYUK ada: uzun, kivrimli; koyler burada. Sigmazsa daha kucuk denenir (koyler hep bu adada kurulur) */
+    int nbig = 0;
+    for (int sc = 0; sc < 3 && nbig < 1; sc++) {
+        float scl = sc == 0 ? 1.0f : (sc == 1 ? 0.82f : 0.66f);
+        for (int t = 0; t < 12000 && nbig < 1; t++) {
+            float rx = (36 + rndf() * 6) * scl, rz = (22 + rndf() * 5) * (sc == 2 ? 0.85f : 1.0f), ang = 0;
+            float cx = 40 + rndf() * (WX - 80), cz = 100 + rndf() * (WZ - 130); /* baslangic adasindan uzak, guneyde */
+            ang = atan2f(cz - cave.z, cx - cave.x) + (rndf() - 0.5f) * 0.9f; /* kuyruk baslangic adasindan uzaga uzanir */
+            float tx = cx + cosf(ang) * rx * 2.3f, tz2 = cz + sinf(ang) * rx * 2.3f;
+            if (tx < 12 || tx > WX - 12 || tz2 < 12 || tz2 > WZ - 12) continue;
+            if (!lw_far(cx, cz, rx * 1.2f, 10)) continue;
+            lw_add_blob(cx, cz, rx, rz, ang, 2);
+            nbig++;
+        }
     }
-    big_end = lw_nb; /* 0: baslangic adasi, 1: buyuk ada */
-    /* geri kalan adalar: kucuk degil, orta boy */
+    /* geri kalan adalar: orta ve buyuk boy, aralarinda genis deniz */
     for (int t = 0; t < 20000 && lw_land < (int)(WX * WZ * LW_LAND_PCT); t++) {
-        float rx = 9 + rndf() * 7, rz = 7 + rndf() * 5;
-        int type = (int)(rnd() % 10); type = type < 4 ? 0 : (type < 7 ? 1 : 2); /* %40 elips, %30 yarim ay, %30 kuyruklu */
-        if (type == 1) { rx = 11 + rndf() * 5; rz = rx * (0.9f + rndf() * 0.2f); }
+        float rx = 13 + rndf() * 11, rz = 10 + rndf() * 8;
+        int type = (int)(rnd() % 20); type = type < 11 ? 0 : (type < 14 ? 1 : 2); /* %55 oval, %15 koylu, %30 yarimadali */
+        if (type == 1) { rx = 15 + rndf() * 7; rz = rx * (0.9f + rndf() * 0.2f); }
         float cx = 14 + rndf() * (WX - 28), cz = 12 + rndf() * (WZ - 26);
         float rr = fmaxf(rx, rz) * (type == 2 ? 1.9f : 1.0f);
-        if (!lw_far(cx, cz, rr, 5)) continue;
+        if (!lw_far(cx, cz, rr, 7)) continue;
         lw_add_blob(cx, cz, rx, rz, rndf() * 2 * PI, type);
     }
     for (int i = 0; i < WX * WZ; i++) lw_wat[i] = lw_n[i] <= 0;
@@ -4664,42 +4844,31 @@ static void gen_light(void) {
     lw_bridges();
     dist_field_m(lw_wat, lw_dwf, 1); /* karada: suya uzaklik */
     dist_field_m(lw_wat, lw_dlf, 0); /* suda: karaya uzaklik */
-    /* 2) blok blok arazi */
+    /* 2) blok blok arazi: kumsal / kayalik / cayir / tepe / gol ve deniz tabani */
     for (int z = 0; z < WZ; z++)
         for (int x = 0; x < WX; x++) {
-            int i = x + WX * z, h, top;
-            if (!lw_wat[i]) {
-                float dw = DFLT(lw_dwf[i]);
-                float bump = fbm2(x * 0.05f + 1100, z * 0.05f + 1100);
-                float sn = (vn2(x * 0.21f + 55, z * 0.21f + 91) - 0.5f) * 3.0f;
-                h = dw <= 1.6f ? SEA + 1 : SEA + 2;
-                if (dw > 6 && bump > 0.58f) h++;
-                if (dw > 9 && bump > 0.68f) h++;
-                top = dw <= 2.6f + sn ? SAND : GRASS;
-            } else {
-                float dl = DFLT(lw_dlf[i]);
-                int depth = 1;
-                if (dl > 1.5f) depth = 1 + (int)(1.35f * sqrtf(dl - 1.0f) + (fbm2(x * 0.06f + 11, z * 0.06f + 5) - 0.5f) * 1.6f + 0.5f);
-                if (depth < 1) depth = 1;
-                if (depth > 9) depth = 9;
-                h = SEA - depth;
-                top = (depth >= 4 && vn2(x * 0.13f + 91, z * 0.13f + 91) > 0.7f) ? GRAVEL : SAND;
-            }
+            int i = x + WX * z, h;
+            u8 top;
+            lw_col(x, z, i, &h, &top);
             if (h < 3) h = 3;
+            if (h > WY - 4) h = WY - 4;
             hmap[i] = (u8)h;
             for (int y = 0; y <= h; y++) {
                 u8 b;
                 if (y == 0) b = BEDROCK;
-                else if (y < h - 3) {
-                    b = STONE;
-                    u32 r = rnd() % 1000;
-                    if (r < 12) b = COAL; else if (r < 18 && y < 30) b = IRON;
-                } else if (y < h) b = top == GRASS ? DIRT : top;
+                else if (y < h - 3) b = STONE;
+                else if (y < h) b = top == GRASS ? DIRT : top;
                 else b = top;
                 world[IDX(x, y, z)] = b;
             }
             for (int y = h + 1; y <= SEA; y++) world[IDX(x, y, z)] = WATER;
         }
+    /* cevherler: her tas hucresine zar atmak yerine rastgele noktalar secilir (ayni yogunluk, ~10 kat az hesap) */
+    for (int n = 0; n < 20000; n++) {
+        int x = (int)(rnd() % WX), z = (int)(rnd() % WZ), y = 1 + (int)(rnd() % 31);
+        if (world[IDX(x, y, z)] != STONE) continue;
+        world[IDX(x, y, z)] = (y < 30 && (rnd() % 3) == 0) ? IRON : COAL;
+    }
     /* 3) kapinin onu, kuzey dag, magara portali (yeryuzundekinin tam karsiligi) */
     grade_plaza();
     lw_raise_mountain();
@@ -4712,12 +4881,12 @@ static void gen_light(void) {
         const LwBlob *B = &lw_b[1];
         for (int k = 0; k < 6 && lw_nv < LW_MAXVIL; k++) {
             LwHouse best[6]; int bestn = 0, bx = 0, bz = 0;
-            for (int t = 0; t < 400; t++) {
-                float u = (rndf() * 2 - 1) * B->rx * 0.85f, v = (rndf() * 2 - 1) * B->rz * 0.6f;
+            for (int t = 0; t < 1500; t++) {
+                float u = (rndf() * 2 - 1) * B->rx * 0.85f, v = (rndf() * 2 - 1) * B->rz * 0.7f;
                 int cx = (int)(B->cx + u * B->ca - v * B->sa), cz = (int)(B->cz + u * B->sa + v * B->ca);
                 if (cx < 16 || cz < 12 || cx >= WX - 16 || cz >= WZ - 12) continue;
                 int i = cx + WX * cz;
-                if (lw_wat[i] || lw_res[i] || DFLT(lw_dwf[i]) < 6.0f) continue;
+                if (lw_wat[i] || lw_res[i] || DFLT(lw_dwf[i]) < (lw_nv ? 6.0f : 4.0f)) continue; /* ilk koy icin biraz daha esnek */
                 int far = 1;
                 for (int q = 0; q < lw_nv; q++) { int dx = cx - lw_vx[q], dz = cz - lw_vz[q]; if (dx * dx + dz * dz < 27 * 27) far = 0; }
                 if (!far) continue;
@@ -4730,14 +4899,18 @@ static void gen_light(void) {
             lw_vx[lw_nv] = bx; lw_vz[lw_nv] = bz; lw_nv++;
         }
     }
-    /* 5) tarlalar: koy / yol / kapi onu / dag disinda kalan tum duz kara (kiyi seridi haric) tarla olur.
-     * Her 9 satirda bir su kanali; bugday ve havuc 6x9'luk parcalar halinde dönüşümlü. */
+    /* 5) tarlalar: koylerin cevresinde sik, baska yerde dogal yamalar halinde. Yalnizca duz cimli kara (kiyi seridi / tepe / gol haric).
+     * Her 9 satirda bir su kanali; bugday ve havuc 6x9'luk parcalar halinde donusumlu. */
     static u8 fld[WX * WZ];
     memset(fld, 0, sizeof(fld));
     for (int z = 3; z < WZ - 3; z++)
         for (int x = 3; x < WX - 3; x++) {
             int i = x + WX * z;
             if (lw_wat[i] || lw_res[i] || hmap[i] < SEA + 1 || hmap[i] > SEA + 4 || DFLT(lw_dwf[i]) < 2.5f) continue;
+            if (world[IDX(x, hmap[i], z)] != GRASS) continue;
+            int near_v = 0;
+            for (int q = 0; q < lw_nv; q++) { int dx = x - lw_vx[q], dz = z - lw_vz[q]; if (dx * dx + dz * dz < 34 * 34) near_v = 1; }
+            if (fbm2(x * 0.035f + 3000, z * 0.035f + 3000) < (near_v ? 0.44f : 0.57f)) continue;
             fld[i] = 1;
         }
     for (int z = 3; z < WZ - 3; z++) /* kucuk tek hucrelik girintiler tarla olmasin */
@@ -4762,11 +4935,31 @@ static void gen_light(void) {
             int st = q < 8 ? 3 : (q == 8 ? 2 : 1);
             world[IDX(x, LW_BASE + 1, z)] = (u8)(crop + st);
         }
-    /* 6) agaclar, cim, cicek (koy / tarla / kapi onu / dag disinda) */
+    /* 6) iskeleler: kumsallardan denize uzanan tahta yollar (birbirinden uzak, en cok 8) */
+    {
+        int dxs[8], dzs[8], nd = 0;
+        static const signed char DR[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int t = 0; t < 12000 && nd < 8; t++) {
+            int x = 10 + (int)(rnd() % (WX - 20)), z = RIM_W + 10 + (int)(rnd() % (WZ - RIM_W - 20));
+            int i = x + WX * z;
+            if (lw_wat[i] || lw_res[i] || DFLT(lw_dwf[i]) > 1.2f || world[IDX(x, hmap[i], z)] != SAND || hmap[i] != SEA + 1) continue;
+            int far = 1;
+            for (int q = 0; q < nd; q++) { int ex = x - dxs[q], ez = z - dzs[q]; if (ex * ex + ez * ez < 30 * 30) far = 0; }
+            if (!far) continue;
+            int d0 = (int)(rnd() % 4);
+            for (int k = 0; k < 4; k++) {
+                int d = (d0 + k) & 3;
+                if (lw_dock(x, z, DR[d][0], DR[d][1])) { dxs[nd] = x; dzs[nd] = z; nd++; break; }
+            }
+        }
+    }
+    /* 7) agaclar: ormanlik bolgeler sik, cayirlar seyrek; kumsallarda palmiye */
     for (int z = 3; z < WZ - 3; z++)
         for (int x = 3; x < WX - 3; x++) {
             int i = x + WX * z, h = hmap[i];
-            if (lw_res[i] || world[IDX(x, h, z)] != GRASS || rnd() % 110 != 0) continue;
+            float fo = fbm2(x * 0.04f + 2000, z * 0.04f + 2000);
+            u32 dens = fo > 0.58f ? 22 : (fo > 0.5f ? 70 : 170);
+            if (lw_res[i] || world[IDX(x, h, z)] != GRASS || rnd() % dens != 0) continue;
             if (lw_res[i - 3] || lw_res[i + 3] || lw_res[i - 3 * WX] || lw_res[i + 3 * WX]) continue;
             int th = 4 + (int)(rnd() % 3);
             if (h + th + 2 >= WY) continue;
@@ -4780,12 +4973,24 @@ static void gen_light(void) {
             }
             for (int dy = 1; dy <= th; dy++) world[IDX(x, h + dy, z)] = LOG;
         }
+    for (int z = 6; z < WZ - 6; z++)
+        for (int x = 6; x < WX - 6; x++) {
+            int i = x + WX * z, h = hmap[i];
+            if (lw_wat[i] || lw_res[i] || h > SEA + 3 || world[IDX(x, h, z)] != SAND || world[IDX(x, h + 1, z)] != AIR) continue;
+            float dw = DFLT(lw_dwf[i]);
+            u32 q = rnd() % 1000;
+            if (dw >= 2.2f && dw <= 8.0f && q < 11) lw_palm(x, h, z);                                  /* palmiye */
+            else if (dw >= 1.5f && q >= 11 && q < 15) { world[IDX(x, h + 1, z)] = COBBLE; if (q == 11) lw_putair(x, h + 2, z, COBBLE); } /* kumsal kayalari */
+            else if (h >= SEA + 2 && q >= 900 && q < 940) world[IDX(x, h + 1, z)] = TALLGRASS;          /* kumul otlari */
+        }
+    /* 8) cim ve cicekler: ormanlarda daha gur */
     for (int z = 1; z < WZ - 1; z++)
         for (int x = 1; x < WX - 1; x++) {
             int h = hmap[x + WX * z];
             if (h >= WY - 5 || world[IDX(x, h, z)] != GRASS || world[IDX(x, h + 1, z)] != AIR) continue;
             u32 q = rnd() % 100;
-            if (q < 6) world[IDX(x, h + 1, z)] = TALLGRASS;
+            u32 lush = fbm2(x * 0.04f + 2000, z * 0.04f + 2000) > 0.55f ? 14u : 6u;
+            if (q < lush) world[IDX(x, h + 1, z)] = TALLGRASS;
             else if (q >= 98) world[IDX(x, h + 1, z)] = (vn2(x * 0.05f, z * 0.05f) > 0.5f) ? ROSE : DANDY;
         }
     world = keepw;
@@ -8712,8 +8917,9 @@ static void frame(float dt, float fps) {
     u8 dc[3] = {135, 206, 235}, nc[3] = {6, 8, 22};
     u8 sk[3];
     for (int i = 0; i < 3; i++) sk[i] = (u8)lerp(nc[i], dc[i], dayf);
+    if (LIGHTW) { sk[0] = 150; sk[1] = 218; sk[2] = 250; } /* aydinlik dunya: daha parlak gokyuzu */
     u32 skyc = RGBA(sk[0], sk[1], sk[2], 255);
-    if (headW) skyc = RGBA(20, 60, 160, 255);
+    if (headW) skyc = LIGHTW ? RGBA(28, 120, 185, 255) : RGBA(20, 60, 160, 255);
     if (DARKDIM) skyc = cur_dim == 2 ? RGBA(46, 6, 6, 255) : (cur_dim == 3 ? void_sky() : RGBA((int)(30 * boss.light), (int)(9 * boss.light), (int)(5 * boss.light), 255));
     sceGuStart(GU_DIRECT, list);
     sceGuDisable(GU_TEXTURE_2D); setup_tex();
@@ -8726,6 +8932,7 @@ static void frame(float dt, float fps) {
     sceGuEnable(GU_BLEND);
     float fovy = 70.0f + fovAdd;
     float fogfar = headW ? 18.0f : rdist * CS - 4.0f, fognear = fogfar * 0.55f;
+    if (LIGHTW && !headW) fognear = fogfar * 0.72f; /* aydinlik dunya: sis uzakta baslar, deniz ufka kadar net */
     if (DARKDIM) { /* zifiri karanlik: yalnizca yakin cevre secilir; elde parlaktas isik verir */
         int lamp = inv[hot].id == GLOW;
         fogfar = lamp ? 24.0f : 11.0f; fognear = lamp ? 5.0f : 1.5f;
