@@ -9052,14 +9052,14 @@ static void net_apply_edit(const NetEdit *e) {
 static void net_handle(const u8 *src, const u8 *d, int len) {
     switch (d[0]) {
     case NP_JOIN: {
-        if (!net_host) break;
+        if (!net_host || len < 5) break;
         int slot = -1;
         for (int i = 1; i < NET_MAXP; i++) if (net_peer[i].on && !memcmp(net_peer[i].mac, src, 6)) { slot = i; break; }
         if (slot < 0) for (int i = 1; i < NET_MAXP; i++) if (!net_peer[i].on) { slot = i; break; }
         if (slot < 0) break; /* oda dolu */
         if (!net_peer[slot].on) { memset(&net_peer[slot], 0, sizeof(NetPeer)); memcpy(net_peer[slot].mac, src, 6); net_peer[slot].on = 1; net_peer[slot].last = net_age; net_peer[slot].dim = 255; }
         NPWelcome w; memset(&w, 0, sizeof(w));
-        w.t = NP_WELCOME; w.slot = (u8)slot; w.mode = (u8)mode; memcpy(w.mac, src, 6); w.seed = net_seed; w.nedits = net_nlog; w.dayT = dayT;
+        w.t = NP_WELCOME; w.slot = (u8)slot; w.mode = (u8)mode; memcpy(w.mac, d + 1, 4); /* katilanin jetonu geri gonderilir (MAC'e bagimli degil) */ w.seed = net_seed; w.nedits = net_nlog; w.dayT = dayT;
         net_send(&w, sizeof(w));
         break; }
     case NP_READY:
@@ -9175,24 +9175,31 @@ static int net_start_join(void) {
     { char sb[24]; snprintf(sb, sizeof(sb), "KOD: %s   O: IPTAL", net_code);
       net_screen("OYUN ARANIYOR...", net_lan ? "O: IPTAL" : sb); }
     if (net_init_adhoc()) { net_fail_screen(); net_stop(); return 0; }
-    NPWelcome w; int got = 0;
+    NPWelcome w; int got = 0, pk = 0, wl = 0;
     memset(&w, 0, sizeof(w));
+    u32 token = (u32)sceKernelGetSystemTimeWide() * 2654435761u + (u32)net_mac[5] * 40503u + (u32)rand();
+    u8 tk[4]; memcpy(tk, &token, 4);
     SceCtrlData pd;
     for (int tries = 0; tries < 40 && !got; tries++) {
-        u8 j = NP_JOIN;
-        net_send(&j, 1);
+        u8 j[5] = {NP_JOIN, tk[0], tk[1], tk[2], tk[3]};
+        net_send(j, sizeof(j));
         for (int k = 0; k < 10 && !got; k++) {
             u8 src[6], buf[512];
             int len;
             while ((len = net_recv(src, buf, sizeof(buf))) > 0) {
-                if (len >= (int)sizeof(NPWelcome) && buf[0] == NP_WELCOME && !memcmp(((NPWelcome *)buf)->mac, net_mac, 6)) { memcpy(&w, buf, sizeof(w)); got = 1; break; }
+                pk++;
+                if (buf[0] == NP_WELCOME) wl++;
+                if (len >= (int)sizeof(NPWelcome) && buf[0] == NP_WELCOME && !memcmp(((NPWelcome *)buf)->mac, tk, 4)) { memcpy(&w, buf, sizeof(w)); got = 1; break; }
             }
             sceCtrlPeekBufferPositive(&pd, 1);
             if (pd.Buttons & PSP_CTRL_CIRCLE) { titErr = "IPTAL EDILDI"; net_stop(); return 0; }
             sceKernelDelayThread(50000);
         }
     }
-    if (!got) { titErr = "OYUN BULUNAMADI"; net_stop(); return 0; }
+    if (!got) {
+        snprintf(titErrBuf, sizeof(titErrBuf), "OYUN BULUNAMADI [PAKET %d, YANIT %d]", pk, wl); titErr = titErrBuf;
+        net_fail_screen(); net_stop(); return 0;
+    }
     mode = w.mode ? 1 : 0; net_seed = w.seed;
     show_loading();
     new_game(net_seed);
