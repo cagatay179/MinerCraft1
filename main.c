@@ -2528,7 +2528,7 @@ typedef struct {
     FPil pil[4]; FDeb deb[26];
 } FBoss;
 static FBoss fbs;
-static int fb_ok, fb_head, fb_hair_ok;
+static int fb_ok, fb_have; static float fb_scanT, fb_chkT; /* fb_have: kaide bulundu (heykel var) */
 static int founder_target(int hit, int x, int y, int z, float dist, float *out);
 static void founder_hit(float dmg);
 static int fb_on, fb_near, fb_x, fb_y, fb_z; static float fb_last; /* KURUCU BABA kitabi (yakindaki altin kaide) */
@@ -3895,7 +3895,7 @@ static void reset_entities(void) {
     memset(fires, 0, sizeof(fires)); memset(ptnts, 0, sizeof(ptnts)); memset(parts, 0, sizeof(parts));
     memset(fallers, 0, sizeof(fallers));
     brk_p = 0; brk_x = -1; eatT = 0; invHeld = -1; open_ch = -1;
-    memset(&fbs, 0, sizeof(fbs)); fb_on = fb_near = 0; /* Kurucu Baba: yeni dunya / yukleme */
+    memset(&fbs, 0, sizeof(fbs)); fb_on = fb_near = fb_have = 0; /* Kurucu Baba: yeni dunya / yukleme */
 }
 static void set_fire(int x, int y, int z) {
     for (int i = 0; i < MAXFIRE; i++) if (!fires[i].on) {
@@ -4832,7 +4832,7 @@ static int lw_dock(int sx, int sz, int dx, int dz) {
     lw_put(sx + dx * len - px * 2, SEA + 3, sz + dz * len - pz * 2, GLOW);
     return 1;
 }
-/* ---- KURUCU BABA heykeli: adanin ortasinda koyu buyuk bust + ustunde yuksek acik gri sapka; onunde altin kaideli kitap ---- */
+/* ---- KURUCU BABA heykeli: adanin ortasinda tas meydan + kitap kaidesi (heykel modeli kodla cizilir) ---- */
 static void lw_fill(int x0, int y0, int z0, int x1, int y1, int z1, u8 b) {
     for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) lw_put(x, y, z, b);
 }
@@ -4854,7 +4854,7 @@ static int lw_statue_site(const LwBlob *B, int *ox, int *oz) {
             }
     return 0;
 }
-/* heykel kuzeye (-z) bakar: kapidan gelen oyuncu once yuzunu gorur. Onunde taş meydan, ortada kitapli altin kaide (GOLDB uzerinde, altinda SBRICK) */
+/* meydan + kitap kaidesi (GOLDB uzerinde, altinda SBRICK). Heykel kuzeye (-z) bakar, kaidenin 5 blok arkasindadir */
 static void lw_statue_build(int cx, int cz) {
     int g = LW_BASE;
     for (int z = cz - 8; z <= cz + 5; z++)
@@ -4864,20 +4864,7 @@ static void lw_statue_build(int cx, int cz) {
             int edge = x == cx - 4 || x == cx + 4 || z == cz - 7 || z == cz + 3;
             lw_put(x, g, z, edge ? COBBLE : SBRICK);
         }
-    lw_fill(cx - 3, g + 1, cz - 3, cx + 3, g + 1, cz + 3, SBRICK);       /* genis kaide */
-    lw_fill(cx - 2, g + 2, cz - 2, cx + 2, g + 2, cz + 2, SBRICK);
-    lw_fill(cx - 2, g + 3, cz - 1, cx + 2, g + 3, cz + 1, DARKROCK);     /* gogus */
-    lw_fill(cx - 3, g + 4, cz - 1, cx + 3, g + 4, cz + 1, DARKROCK);     /* genis omuzlar */
-    lw_fill(cx - 2, g + 5, cz - 1, cx + 2, g + 5, cz + 1, DARKROCK);
-    lw_fill(cx - 1, g + 6, cz - 1, cx + 1, g + 6, cz + 1, DARKROCK);     /* boyun */
-    lw_fill(cx - 1, g + 7, cz - 1, cx + 1, g + 10, cz + 1, DARKROCK);    /* bas */
-    lw_put(cx, g + 8, cz - 2, DARKROCK);                                 /* burun */
-    lw_put(cx - 1, g + 9, cz - 2, DARKROCK); lw_put(cx + 1, g + 9, cz - 2, DARKROCK); /* kas */
-    lw_put(cx, g + 7, cz - 2, DARKROCK);                                 /* cene */
-    lw_fill(cx - 1, g + 11, cz - 1, cx + 1, g + 16, cz + 1, STONE);      /* yuksek acik gri sapka */
-    lw_fill(cx - 2, g + 11, cz, cx + 2, g + 12, cz, STONE);
-    lw_fill(cx + 2, g + 8, cz, cx + 2, g + 10, cz, STONE);               /* yandan sarkan tutam */
-    lw_put(cx - 2, g + 10, cz, STONE);
+    /* heykelin kendisi blok degil: calisma zamaninda kodla cizilen model (merkez: cx+.5, cz+.5) */
     lw_put(cx, g + 1, cz - 5, GOLDB);                                    /* kitap kaidesi: altin blok, altinda tas tugla meydan */
     for (int sx = -1; sx <= 1; sx += 2)
         for (int sz = 0; sz < 2; sz++) { /* meydanin dort kosesinde fener */
@@ -9027,18 +9014,170 @@ static float eye_clearance(float ex, float ey, float ez) {
 
 /* ---------------- ana dongu ---------------- */
 /* ================= KURUCU BABA: canlanan heykel boss'u (aydinlik dunya) =================
- * SAC UZATMA KITABI heykelin onundeki kaideye konunca baslar:
- *  - heykelin etrafinda daire bir ADA ARENASI olusur (hendekle cevrili), sapka (acik gri sac) bloklardan sokulur, canli sac olarak cizilir.
+ * Heykel BLOK DEGIL, kodla uretilen bir modeldir: tas kaide + siyah bust (omuz, boyun, kafa) + yuzde yalnizca cizgiler
+ * (kas cizgisi, burun, cene hatti) + uzun duz beyaz sac (tek parca yuksek levha ve omuza dokulen teller).
+ * SAC UZATMA KITABI heykelin onundeki altin kaideye (GOLDB) konunca baslar:
+ *  - heykelin etrafinda daire bir ADA ARENASI olusur (hendekle cevrili); sac canlanir ve uzar, kas cizgileri parlar.
  *  - saldirilar: SAC SUTUNU (ortadan oyuncunun bulundugu yere firlatilir, 1-3 adet) ve SAC KAMCISI (yerde donen kamci, ustunden zipla).
- *  - olunce: sac kirilip yere duser, heykel parcalanip parca parca yerin altina batarak yok olur.
- * Durum bellekte tutulur; kayit yuklenince heykel yarim kalmissa (sac yok) savas kaldigi yerden surer. */
+ *  - olunce: sac kirilip yere duser, heykel parcalara ayrilip parca parca yerin altina batar.
+ * Durum bellekte tutulur; kayit yuklenince heykel (kitap harcanmis olsa bile) yeniden saglam gorunur. */
 #define FB_HP 220.0f
 #define FB_R 14.5f
 static float fb_hx(void) { return fbs.cx + 0.5f; }
 static float fb_hz(void) { return fbs.cz + 0.5f; }
 static float fb_gy(void) { return fbs.g + 1.0f; } /* zemin ust yuzeyi */
-static int fb_in_statue(int x, int y, int z) {
-    return x >= fbs.cx - 3 && x <= fbs.cx + 3 && z >= fbs.cz - 3 && z <= fbs.cz + 3 && y > fbs.g && y <= fbs.g + 16;
+/* ---- model: bir kez uretilir (model uzayi: orijin kaidenin zemin merkezi, on yuz -z) ---- */
+typedef struct { float p[4][3], n[3], c[3]; u8 col[3], kind; float dly, dx, dz; } FFace;
+enum { FK_BODY, FK_LINE, FK_HAIR, FK_BASE };
+#define FM_MAX 520
+static FFace fm[FM_MAX];
+static int fm_n, fm_built;
+typedef struct { float y, rx, rz, zo; } FRing;
+static const FRing FM_BUST[] = {{2.1f, 2.7f, 1.25f, 0}, {2.6f, 3.05f, 1.35f, 0}, {3.2f, 3.0f, 1.3f, 0}, {3.7f, 2.5f, 1.1f, 0}, {4.1f, 1.7f, 0.9f, 0},
+                                {4.4f, 0.95f, 0.72f, 0}, {4.8f, 0.64f, 0.62f, -0.02f}, {5.45f, 0.64f, 0.62f, -0.04f}};
+static const FRing FM_HEAD[] = {{5.3f, 0.40f, 0.45f, -0.30f}, {5.65f, 0.78f, 0.80f, -0.22f}, {6.15f, 1.06f, 1.04f, -0.08f}, {6.75f, 1.22f, 1.16f, 0},
+                                {7.4f, 1.24f, 1.16f, 0.05f}, {8.0f, 1.02f, 1.0f, 0.06f}, {8.35f, 0.5f, 0.6f, 0.06f}};
+#define NBUST ((int)(sizeof(FM_BUST) / sizeof(FM_BUST[0])))
+#define NHEAD ((int)(sizeof(FM_HEAD) / sizeof(FM_HEAD[0])))
+static void fm_quad(const float *a, const float *b, const float *c, const float *d, int r, int g, int bl, int kind, const float *out) {
+    if (fm_n >= FM_MAX) return;
+    FFace *f = &fm[fm_n++];
+    memcpy(f->p[0], a, 12); memcpy(f->p[1], b, 12); memcpy(f->p[2], c, 12); memcpy(f->p[3], d, 12);
+    float u[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]}, v[3] = {d[0] - b[0], d[1] - b[1], d[2] - b[2]};
+    float n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+    float l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) + 1e-6f;
+    for (int i = 0; i < 3; i++) { n[i] /= l; f->c[i] = (a[i] + b[i] + c[i] + d[i]) * 0.25f; }
+    if (out && n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) for (int i = 0; i < 3; i++) n[i] = -n[i]; /* disa donuk normal */
+    memcpy(f->n, n, 12);
+    f->col[0] = (u8)r; f->col[1] = (u8)g; f->col[2] = (u8)bl; f->kind = (u8)kind;
+    u32 h = (u32)fm_n * 2654435761u; /* parcalanirken her yuzun kendi gecikmesi / savrulmasi */
+    f->dly = ((h >> 8) & 255) / 255.0f * 1.7f; f->dx = (((h >> 16) & 255) / 255.0f - 0.5f) * 1.6f; f->dz = (((h >> 4) & 255) / 255.0f - 0.5f) * 1.6f;
+}
+static void fm_box(float cx, float cy, float cz, float hx, float hy, float hz, int r, int g, int b, int kind) {
+    float P[8][3];
+    for (int i = 0; i < 8; i++) { P[i][0] = cx + ((i & 1) ? hx : -hx); P[i][1] = cy + ((i & 2) ? hy : -hy); P[i][2] = cz + ((i & 4) ? hz : -hz); }
+    static const int F[6][4] = {{1, 3, 7, 5}, {4, 6, 2, 0}, {2, 3, 7, 6}, {0, 1, 5, 4}, {4, 5, 7, 6}, {0, 1, 3, 2}};
+    static const float O[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (int f = 0; f < 6; f++) fm_quad(P[F[f][0]], P[F[f][1]], P[F[f][2]], P[F[f][3]], r, g, b, kind, O[f]);
+}
+static float fm_sp(float c, float e) { float a = powf(fabsf(c), 2.0f / e); return c < 0 ? -a : a; }
+static void fm_loft(const FRing *R, int nr, int seg, float ex, int r, int g, int b, int kind) {
+    for (int i = 0; i + 1 < nr; i++)
+        for (int s = 0; s < seg; s++) {
+            float a0 = s * 2.0f * PI / seg, a1 = (s + 1) * 2.0f * PI / seg, q[4][3];
+            for (int k = 0; k < 4; k++) {
+                const FRing *rg = (k < 2) ? &R[i] : &R[i + 1];
+                float a = (k == 0 || k == 3) ? a0 : a1;
+                q[k][0] = rg->rx * fm_sp(cosf(a), ex); q[k][1] = rg->y; q[k][2] = rg->zo + rg->rz * fm_sp(sinf(a), ex);
+            }
+            float o[3] = {cosf((a0 + a1) * 0.5f), 0.15f, sinf((a0 + a1) * 0.5f)};
+            fm_quad(q[0], q[1], q[2], q[3], r, g, b, kind, o);
+        }
+    /* ust kapak (yelpaze) */
+    const FRing *t = &R[nr - 1];
+    for (int s = 0; s < seg; s++) {
+        float a0 = s * 2.0f * PI / seg, a1 = (s + 1) * 2.0f * PI / seg, q[4][3];
+        q[0][0] = t->rx * fm_sp(cosf(a0), ex); q[0][1] = t->y; q[0][2] = t->zo + t->rz * fm_sp(sinf(a0), ex);
+        q[1][0] = t->rx * fm_sp(cosf(a1), ex); q[1][1] = t->y; q[1][2] = t->zo + t->rz * fm_sp(sinf(a1), ex);
+        q[2][0] = q[3][0] = 0; q[2][1] = q[3][1] = t->y + 0.12f; q[2][2] = q[3][2] = t->zo;
+        float o[3] = {0, 1, 0};
+        fm_quad(q[0], q[1], q[2], q[3], r, g, b, kind, o);
+    }
+}
+/* kafa yuzeyinde nokta: y yuksekligi, phi = on yuzden (0) yana dogru aci; out kadar disari */
+static void fm_head_pt(float y, float phi, float out, float *o) {
+    int i = 0;
+    while (i + 2 < NHEAD && y > FM_HEAD[i + 1].y) i++;
+    float t = clampf((y - FM_HEAD[i].y) / (FM_HEAD[i + 1].y - FM_HEAD[i].y), 0, 1);
+    float rx = lerp(FM_HEAD[i].rx, FM_HEAD[i + 1].rx, t), rz = lerp(FM_HEAD[i].rz, FM_HEAD[i + 1].rz, t), zo = lerp(FM_HEAD[i].zo, FM_HEAD[i + 1].zo, t);
+    float sx = sinf(phi), cz = cosf(phi);
+    o[0] = (rx + out) * sx; o[1] = y; o[2] = zo - (rz + out) * cz;
+}
+/* yuzeye yapisik ince seritle cizgi: nokta dizisi */
+static void fm_line(const float (*P)[3], int n, float w, int r, int g, int b) {
+    for (int i = 0; i + 1 < n; i++) {
+        float t[3] = {P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1], P[i + 1][2] - P[i][2]};
+        float nm[3] = {P[i][0], 0, P[i][2] + 0.0f}; /* kabaca disari */
+        float s[3] = {t[1] * nm[2] - t[2] * nm[1], t[2] * nm[0] - t[0] * nm[2], t[0] * nm[1] - t[1] * nm[0]};
+        float l = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]) + 1e-6f;
+        for (int k = 0; k < 3; k++) s[k] = s[k] / l * w;
+        float a[3], bb[3], c[3], d[3];
+        for (int k = 0; k < 3; k++) { a[k] = P[i][k] - s[k]; bb[k] = P[i][k] + s[k]; c[k] = P[i + 1][k] + s[k]; d[k] = P[i + 1][k] - s[k]; }
+        float o[3] = {nm[0], 0, nm[2] - 0.3f};
+        fm_quad(a, bb, c, d, r, g, b, FK_LINE, o);
+    }
+}
+static void fm_build(void) {
+    fm_n = 0; fm_built = 1;
+    /* tas kaide */
+    fm_box(0, 0.45f, 0, 3.3f, 0.45f, 3.3f, 150, 150, 142, FK_BASE);
+    fm_box(0, 1.5f, 0, 2.5f, 0.6f, 2.5f, 134, 134, 128, FK_BASE);
+    /* siyah bust: gogus/omuzlar + boyun, kafa */
+    fm_loft(FM_BUST, NBUST, 16, 2.6f, 36, 36, 42, FK_BODY);
+    fm_loft(FM_HEAD, NHEAD, 16, 2.2f, 34, 34, 40, FK_BODY);
+    /* yuz: yalnizca cizgiler. kas cizgisi, burun, cene hatti */
+    for (int sd = -1; sd <= 1; sd += 2) {
+        float P[12][3];
+        for (int i = 0; i < 9; i++) { /* kas */
+            float u = i / 8.0f, phi = (0.21f + u * 1.0f) * sd, y = 7.02f + 0.11f * sinf(u * PI);
+            fm_head_pt(y, phi, 0.06f, P[i]);
+        }
+        fm_line(P, 9, 0.05f, 92, 92, 102);
+        for (int i = 0; i < 12; i++) { /* cene hatti: cenenin ucundan kulaga dogru yukselir */
+            float u = i / 11.0f, phi = (0.04f + u * 1.45f) * sd, y = 5.34f + 1.1f * powf(u, 1.3f);
+            fm_head_pt(y, phi, 0.06f, P[i]);
+        }
+        fm_line(P, 12, 0.05f, 92, 92, 102);
+    }
+    { /* burun: kas ortasindan inen sirt + iki yan yuz */
+        float A[3], B[3], C[3], D[3];
+        fm_head_pt(7.0f, 0, 0.02f, A); fm_head_pt(6.22f, 0, 0.30f, B);
+        fm_head_pt(6.28f, 0.2f, 0.02f, C); fm_head_pt(6.28f, -0.2f, 0.02f, D);
+        float o1[3] = {0.7f, 0, -0.7f}, o2[3] = {-0.7f, 0, -0.7f}, o3[3] = {0, -1, -0.3f};
+        fm_quad(A, B, C, C, 52, 52, 60, FK_BODY, o1); fm_quad(A, B, D, D, 52, 52, 60, FK_BODY, o2); fm_quad(B, C, D, D, 30, 30, 36, FK_BODY, o3);
+    }
+    /* beyaz duz uzun sac: yuksek levha + sirtta ve omuzlarda akan duz teller */
+    fm_box(0, 10.1f, 0.2f, 1.38f, 2.15f, 0.85f, 232, 232, 238, FK_HAIR);
+    {
+        float a[3] = {-1.5f, 8.0f, 0.55f}, b[3] = {1.5f, 8.0f, 0.55f}, c[3] = {2.35f, 2.9f, 1.0f}, d[3] = {-2.35f, 2.9f, 1.0f};
+        float o[3] = {0, 0, 1};
+        fm_quad(a, b, c, d, 226, 226, 232, FK_HAIR, o);               /* sirt perdesi */
+        float a2[3] = {1.38f, 7.9f, -0.35f}, b2[3] = {1.74f, 7.9f, -0.35f}, c2[3] = {2.1f, 2.7f, -0.75f}, d2[3] = {1.72f, 2.7f, -0.75f};
+        float o2[3] = {1, 0, -0.5f};
+        fm_quad(a2, b2, c2, d2, 238, 238, 242, FK_HAIR, o2);          /* sagda onden sarkan ince tutam */
+        float a3[3] = {-1.38f, 7.9f, -0.2f}, b3[3] = {-1.72f, 7.9f, -0.2f}, c3[3] = {-2.15f, 4.2f, -0.55f}, d3[3] = {-1.8f, 4.2f, -0.55f};
+        float o3[3] = {-1, 0, -0.5f};
+        fm_quad(a3, b3, c3, d3, 238, 238, 242, FK_HAIR, o3);          /* solda kisa tutam */
+    }
+}
+/* modeli cizer. hair: levha/teller gorunsun; lc: cizgi rengi; sink >= 0: parcalanma suresi */
+static void fm_draw(float ox, float oy, float oz, int hair, const u8 *lc, float sink) {
+    const float L[3] = {0.35f, 0.75f, -0.55f};
+    for (int i = 0; i < fm_n; i++) {
+        const FFace *f = &fm[i];
+        if (f->kind == FK_HAIR && !hair) continue;
+        float dx = 0, dy = 0, dz = 0;
+        if (sink >= 0) {
+            float tt = sink - f->dly;
+            if (tt > 0) { dy = -3.2f * tt * tt - 0.4f * tt; dx = f->dx * tt; dz = f->dz * tt; if (f->c[1] + dy < -0.6f) continue; /* yerin altina indi */ }
+        }
+        float vx = cam.ex - (ox + f->c[0] + dx), vy = cam.ey - (oy + f->c[1] + dy), vz = cam.ez - (oz + f->c[2] + dz);
+        int thin = f->kind == FK_LINE || f->kind == FK_HAIR;
+        if (!thin && f->n[0] * vx + f->n[1] * vy + f->n[2] * vz <= 0) continue; /* arka yuz */
+        float dot = f->n[0] * L[0] + f->n[1] * L[1] + f->n[2] * L[2];
+        float sh = f->kind == FK_HAIR ? 0.8f + 0.25f * dot : (f->kind == FK_BASE ? 0.75f + 0.3f * dot : 0.6f + 0.95f * fmaxf(0, dot));
+        u8 col[3] = {f->col[0], f->col[1], f->col[2]};
+        if (f->kind == FK_LINE) { col[0] = lc[0]; col[1] = lc[1]; col[2] = lc[2]; sh = 1.0f; }
+        u32 cc = mk(col, sh, 255);
+        V3 *v = vbuf(12);
+        static const int T[12] = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2}; /* cift tarafli: sargi yonu fark etmez */
+        for (int k = 0; k < 12; k++) {
+            int q = T[k];
+            v[k].u = v[k].v = 0; v[k].c = cc;
+            v[k].x = ox + f->p[q][0] + dx; v[k].y = oy + f->p[q][1] + dy; v[k].z = oz + f->p[q][2] + dz;
+        }
+        vdraw(v, 12);
+    }
 }
 /* bir sutunu hedef yukseklige getirir: ustu temizlenir (water: SEA'ya kadar su), altina dolgu */
 static void fb_col(int x, int z, int top, u8 tb, int water) {
@@ -9065,21 +9204,9 @@ static void fb_build_arena(void) {
         }
     sb_bg = 0;
 }
-static void fb_remove_hair(void) {
-    int cx = fbs.cx, cz = fbs.cz, g = fbs.g;
-    sb_bg = 1;
-    for (int y = g + 11; y <= g + 16; y++)
-        for (int z = cz - 1; z <= cz + 1; z++)
-            for (int x = cx - 2; x <= cx + 2; x++) if (gb(x, y, z) == STONE) sb(x, y, z, AIR);
-    for (int y = g + 8; y <= g + 10; y++) if (gb(cx + 2, y, cz) == STONE) sb(cx + 2, y, cz, AIR);
-    if (gb(cx - 2, g + 10, cz) == STONE) sb(cx - 2, g + 10, cz, AIR);
-    sb_bg = 0;
-}
 static void fb_begin(void) {
-    fbs.cx = fb_x; fbs.cz = fb_z + 5; fbs.g = fb_y - 1;
     memset(fbs.pil, 0, sizeof(fbs.pil)); memset(fbs.deb, 0, sizeof(fbs.deb));
     fb_build_arena();
-    fb_remove_hair();
     fbs.state = FS_WAKE; fbs.t = 0; fbs.hp = FB_HP; fbs.hair = 3.0f; fbs.phase2 = 0; fbs.atk = 0; fbs.cool = 1.0f; fbs.last = 0;
     fbs.shk = 1.0f;
     snd(SN_RUMBLE, 1.0f, 0.7f);
@@ -9089,29 +9216,38 @@ static void fb_hurt_player(float d, float fx, float fz) {
     hurt(d);
     pl.vx += fx; pl.vz += fz; if (pl.vy < 5.0f) pl.vy = 5.0f;
 }
-/* nisan: heykel govdesi (bloklar) ya da sac kutlesi. Uyanma / olum sirasinda da isabet sayilir (heykel kirilmasin) ama hasar verilmez. */
+/* kaide kare (yari kenar 3.3) icine girilemez; heykel blok olmadigi icin carpisma burada */
+static void founder_push(void) {
+    float hx = fb_hx(), hz = fb_hz(), gy = fb_gy(), lim = 3.3f + 0.35f;
+    if (pl.y >= gy + 2.1f || pl.y + 1.8f <= gy) return;
+    float dx = pl.x - hx, dz = pl.z - hz;
+    if (fabsf(dx) >= lim || fabsf(dz) >= lim) return;
+    if (lim - fabsf(dx) < lim - fabsf(dz)) { pl.x = hx + (dx >= 0 ? lim : -lim); pl.vx = 0; }
+    else { pl.z = hz + (dz >= 0 ? lim : -lim); pl.vz = 0; }
+}
+/* nisan: kaide, govde ya da sac. Uyanma / olum sirasinda da isabet sayilir ama hasar verilmez. */
 static int founder_target(int hit, int x, int y, int z, float dist, float *out) {
-    if (cur_dim != 1 || !reborn || fbs.state == FS_IDLE || fbs.state == FS_DONE) return 0;
-    if (hit && fb_in_statue(x, y, z)) { *out = dist; return 1; }
+    if (cur_dim != 1 || !reborn || !fb_have || fbs.state == FS_IDLE || fbs.state == FS_DONE) return 0;
     float dx, dy, dz; look_dir(&dx, &dy, &dz);
-    float ex = pl.x, ey = pl.y + eyeH, ez = pl.z;
-    for (float t = 0.3f; t < 5.0f; t += 0.15f) {
+    float ex = pl.x, ey = pl.y + eyeH, ez = pl.z, gy = fb_gy();
+    for (float t = 0.3f; t < 5.5f; t += 0.15f) {
         float px = ex + dx * t, py = ey + dy * t, pz = ez + dz * t;
-        float bx = px - fb_hx(), bz = pz - fb_hz();
-        if (bx * bx + bz * bz < 2.3f * 2.3f && py > fbs.g + 10.5f && py < fbs.g + 17.5f && (!hit || t < dist)) { *out = t; return 1; }
+        float bx = px - fb_hx(), bz = pz - fb_hz(), d2 = bx * bx + bz * bz;
+        int in = (d2 < 3.5f * 3.5f && py > gy && py < gy + 2.1f) || (d2 < 1.9f * 1.9f && py >= gy + 2.1f && py < gy + 9.0f) || (d2 < 1.7f * 1.7f && py >= gy + 8.0f && py < gy + 14.0f);
+        if (in) { if (hit && dist < t) return 0; *out = t; return 1; }
     }
     return 0;
 }
 static void founder_hit(float dmg) {
     if (fbs.state != FS_FIGHT) return;
     fbs.hp -= dmg; fbs.hurt = 0.18f;
-    snd_at(SN_HIT, fb_hx(), fbs.g + 8.0f, fb_hz(), 1.0f, 0.6f);
+    snd_at(SN_HIT, fb_hx(), fb_gy() + 6.0f, fb_hz(), 1.0f, 0.6f);
     if (fbs.hp <= 0) {
         fbs.hp = 0; fbs.state = FS_DYING; fbs.t = 0; fbs.atk = 0; fbs.shk = 1.0f;
         memset(fbs.pil, 0, sizeof(fbs.pil));
         for (int i = 0; i < 26; i++) { /* sac kirilir: parcalar firlayip yere duser */
             FDeb *d = &fbs.deb[i];
-            float a = rndf() * 2 * PI, sp = 2.0f + rndf() * 5.0f, hy = fbs.g + 12.5f;
+            float a = rndf() * 2 * PI, sp = 2.0f + rndf() * 5.0f, hy = fb_gy() + 9.5f;
             int big = i < 6;
             d->on = 1; d->x = fb_hx() + cosf(a) * rndf() * 1.5f; d->z = fb_hz() + sinf(a) * rndf() * 1.5f; d->y = hy + rndf() * 4.0f;
             d->vx = cosf(a) * sp; d->vz = sinf(a) * sp; d->vy = 2.0f + rndf() * 6.0f;
@@ -9131,7 +9267,7 @@ static void founder_hit(float dmg) {
     }
 }
 static void fb_pick(float d) {
-    int a = d < 7.5f ? (rndf() < 0.65f ? 2 : 1) : (rndf() < 0.8f ? 1 : 2);
+    int a = d < 8.0f ? (rndf() < 0.65f ? 2 : 1) : (rndf() < 0.8f ? 1 : 2);
     if (a == fbs.last && rndf() < 0.55f) a = (a == 1) ? 2 : 1;
     fbs.last = a; fbs.atk = a; fbs.at = 0; fbs.hitFlag = 0;
     if (a == 1) { /* sac sutunu: hedefler simdiden isaretlenir, oyuncu kacabilir */
@@ -9149,7 +9285,7 @@ static void fb_pick(float d) {
         fbs.wa = atan2f(pl.z - fb_hz(), pl.x - fb_hx()) - fbs.wdir * 1.2f;
         fbs.wa0 = fbs.wa;
     }
-    snd_at(SN_CHARGE, fb_hx(), fbs.g + 10.0f, fb_hz(), 1.0f, a == 1 ? 0.9f : 0.6f);
+    snd_at(SN_CHARGE, fb_hx(), fb_gy() + 9.0f, fb_hz(), 1.0f, a == 1 ? 0.9f : 0.6f);
 }
 static void founder_update(float dt) {
     if (fbs.hurt > 0) fbs.hurt -= dt;
@@ -9159,13 +9295,9 @@ static void founder_update(float dt) {
         if (fbs.state == FS_FIGHT) { fbs.hp = FB_HP; fbs.atk = 0; memset(fbs.pil, 0, sizeof(fbs.pil)); }
         return;
     }
-    if (fbs.req) { fbs.req = 0; if (fbs.state == FS_IDLE && fb_on && fb_ok) fb_begin(); }
-    if (fbs.state == FS_IDLE && fb_on) { /* kayit yuklendi: heykel yarim kalmissa savas surer / temizlenir */
-        if (fb_head && !fb_hair_ok) {
-            fbs.cx = fb_x; fbs.cz = fb_z + 5; fbs.g = fb_y - 1;
-            fbs.state = FS_FIGHT; fbs.hp = FB_HP; fbs.hair = 9.0f; fbs.atk = 0; fbs.cool = 2.0f; fbs.phase2 = 0;
-        } else if (!fb_head) { sb_bg = 1; sb(fb_x, fb_y, fb_z, AIR); sb_bg = 0; fb_on = 0; }
-    }
+    if (!fb_have) { fbs.shake = 0; fbs.req = 0; return; }
+    founder_push();
+    if (fbs.req) { fbs.req = 0; if (fbs.state == FS_IDLE) fb_begin(); }
     if (fbs.state == FS_IDLE || fbs.state == FS_DONE) { fbs.shake = 0; return; }
     float hx = fb_hx(), hz = fb_hz(), gy = fb_gy();
     float pdx = pl.x - hx, pdz = pl.z - hz, pd = sqrtf(pdx * pdx + pdz * pdz) + 0.001f;
@@ -9206,8 +9338,8 @@ static void founder_update(float dt) {
                 FPil *p = &fbs.pil[i];
                 if (!p->on) continue;
                 if (p->stage == 0 && fbs.at >= 1.0f + i * 0.2f) { /* firlat */
-                    p->stage = 1; p->t = 0; p->sx = hx; p->sy = fbs.g + 14.0f; p->sz = hz;
-                    snd_at(SN_FUSE, hx, fbs.g + 12.0f, hz, 0.9f, 0.5f);
+                    p->stage = 1; p->t = 0; p->sx = hx; p->sy = gy + 11.5f; p->sz = hz;
+                    snd_at(SN_FUSE, hx, gy + 10.0f, hz, 0.9f, 0.5f);
                 } else if (p->stage == 1) {
                     p->t += dt;
                     float u = clampf(p->t / 0.85f, 0, 1);
@@ -9236,7 +9368,7 @@ static void founder_update(float dt) {
                 fbs.wa = fbs.wa0 + fbs.wdir * u * 2.0f * PI * fbs.sweeps;
                 float c = cosf(fbs.wa), s = sinf(fbs.wa);
                 float along = pdx * c + pdz * s, perp = fabsf(-pdx * s + pdz * c);
-                if (along > 2.0f && along < 9.6f && perp < 1.0f && pl.y < gy + 0.8f) fb_hurt_player(3.5f, -pdx / pd * 6.0f, -pdz / pd * 6.0f);
+                if (along > 3.2f && along < 10.8f && perp < 1.0f && pl.y < gy + 0.8f) fb_hurt_player(3.5f, -pdx / pd * 6.0f, -pdz / pd * 6.0f);
                 if ((int)((fbs.at - 0.9f) / 0.35f) != (int)((fbs.at - 0.9f - dt) / 0.35f)) snd_at(SN_CHARGE, hx, gy + 1.0f, hz, 0.6f, 1.3f);
                 if (u >= 1.0f) { fbs.atk = 0; fbs.cool = fbs.phase2 ? 0.7f : 1.5f; }
             }
@@ -9247,75 +9379,68 @@ static void founder_update(float dt) {
         fbs.shk = fmaxf(fbs.shk, 0.35f);
         if ((int)(fbs.t / 0.25f) != (int)((fbs.t - dt) / 0.25f))
             spawn_particles(fbs.cx - 1 + (int)(rnd() % 3), fbs.g + 7 + (int)(rnd() % 4), fbs.cz - 1 + (int)(rnd() % 3), (rnd() & 1) ? STONE : DARKROCK);
-        if (fbs.t >= 3.2f) { fbs.state = FS_SINK; fbs.t = 0; fbs.sinkT = 0; snd(SN_RUMBLE, 1.0f, 0.55f); say("HEYKEL PARCALANIYOR..."); }
+        if (fbs.t >= 3.2f) { fbs.state = FS_SINK; fbs.t = 0; snd(SN_RUMBLE, 1.0f, 0.55f); say("HEYKEL PARCALANIYOR..."); }
         break;
-    case FS_SINK: {
-        fbs.t += dt; fbs.sinkT += dt;
+    case FS_SINK:
+        fbs.t += dt;
         fbs.shk = fmaxf(fbs.shk, 0.3f);
-        if (fbs.sinkT >= 0.13f) { /* her adimda tum heykel bir blok batar; bloklar rastgele kirilip dagilir */
-            fbs.sinkT = 0;
-            int cx = fbs.cx, cz = fbs.cz, g = fbs.g, left = 0;
-            sb_bg = 1;
-            for (int y = g + 1; y <= g + 16; y++)
-                for (int z = cz - 3; z <= cz + 3; z++)
-                    for (int x = cx - 3; x <= cx + 3; x++) {
-                        u8 b = gb(x, y, z);
-                        if (b == AIR) continue;
-                        sb(x, y, z, AIR);
-                        if (rndf() < 0.14f) { if ((rnd() & 3) == 0) spawn_particles(x, y, z, b); continue; } /* kirildi */
-                        if (y - 1 > g) { sb(x, y - 1, z, b); left++; }                                      /* bir blok batti */
-                    }
-            sb_bg = 0;
-            snd_at(SN_STONE, fb_hx(), fbs.g + 6.0f, fb_hz(), 0.8f, 0.6f + rndf() * 0.3f);
-            if (!left) {
-                sb_bg = 1; sb(fb_x, fb_y, fb_z, AIR); sb_bg = 0; /* kitap kaidesi de gider */
-                fbs.state = FS_DONE; fb_on = 0;
-                memset(fbs.deb, 0, sizeof(fbs.deb));
-                say("KURUCU BABA YOK OLDU");
-            }
+        if ((int)(fbs.t / 0.2f) != (int)((fbs.t - dt) / 0.2f)) {
+            spawn_particles(fbs.cx - 3 + (int)(rnd() % 7), fbs.g + 1, fbs.cz - 3 + (int)(rnd() % 7), (rnd() & 1) ? STONE : DARKROCK);
+            snd_at(SN_STONE, hx, gy + 2.0f, hz, 0.8f, 0.6f + rndf() * 0.3f);
         }
         for (int i = 0; i < 26; i++) if (fbs.deb[i].on) fbs.deb[i].life -= dt * 4.0f; /* sac parcalari da erir */
-        break; }
+        if (fbs.t >= 4.2f) { /* hepsi yerin altina indi: kitap kaidesi de gider */
+            sb_bg = 1; sb(fb_x, fb_y, fb_z, AIR); sb_bg = 0;
+            fbs.state = FS_DONE; fb_have = 0; fb_on = 0;
+            memset(fbs.deb, 0, sizeof(fbs.deb));
+            say("KURUCU BABA YOK OLDU");
+        }
+        break;
     default: break;
     }
 }
-/* canli sac ve goz isigi: heykelin kendisi bloktur; sapka sokuldukten sonra sac burada cizilir */
+/* heykel (kod modeli) + canli sac, kamci, sutunlar, kirik parcalar */
 static void draw_founder(void) {
-    if (cur_dim != 1 || !reborn || fbs.state == FS_IDLE || fbs.state == FS_DONE) return;
-    float hx = fb_hx(), hz = fb_hz(), gy = fb_gy(), hy = fbs.g + 11.0f;
-    if (!in_view(hx, hy + 2.0f, hz, 16.0f)) return;
+    if (cur_dim != 1 || !reborn || !fb_have || fbs.state == FS_DONE) return;
+    float hx = fb_hx(), hz = fb_hz(), gy = fb_gy();
+    if (!in_view(hx, gy + 6.0f, hz, 13.0f)) return;
+    if (!fm_built) fm_build();
+    baton = 1;
+    /* cizgi (kas / cene) rengi: uyku gri, uyanirken parlar, savasta kor kirmizi */
+    u8 lc[3] = {92, 92, 102};
+    if (fbs.state == FS_WAKE) { float e = clampf(fbs.t / 4.0f, 0, 1); lc[0] = (u8)lerp(92, 255, e); lc[1] = (u8)lerp(92, 225, e); lc[2] = (u8)lerp(102, 120, e); }
+    else if (fbs.state == FS_FIGHT) { float pu = 0.75f + 0.25f * sinf(gt * 8); lc[0] = (u8)(255 * pu); lc[1] = (u8)((fbs.phase2 ? 220 : 70) * pu); lc[2] = (u8)((fbs.phase2 ? 220 : 40) * pu); }
+    else if (fbs.state == FS_DYING || fbs.state == FS_SINK) { lc[0] = 120; lc[1] = 120; lc[2] = 132; }
     int alive = fbs.state == FS_WAKE || fbs.state == FS_FIGHT;
+    float sx = 0, sz = 0;
+    if (fbs.shk > 0.05f) { sx = sinf(gt * 70) * 0.04f * fbs.shk; sz = sinf(gt * 63 + 1) * 0.04f * fbs.shk; }
+    fm_draw(hx + sx, gy, hz + sz, fbs.state == FS_IDLE, lc, fbs.state == FS_SINK ? fbs.t : -1.0f);
     int hr = fbs.hurt > 0 ? 70 : 0;
-    if (alive) {
+    if (alive) { /* canli sac: levha + uzayan teller */
+        float base = gy + 7.95f;
         float grow = clampf((fbs.hair - 3.0f) / 6.0f, 0, 1);
-        float mh = lerp(3.0f, 1.5f, grow), mw = lerp(1.5f, 1.15f, grow);
+        float mh = lerp(2.15f, 1.4f, grow), mwx = lerp(1.38f, 1.1f, grow), mwz = lerp(0.85f, 0.7f, grow);
         float gather = (fbs.state == FS_FIGHT && fbs.atk == 1 && fbs.at < 1.0f) ? 0.4f : 1.0f; /* sutun atmadan once sac toplanir */
-        box(hx, hy + mh, hz, mw, mh, mw, 0, 212 + hr / 3, 212 - hr / 3, 218 - hr / 3);
+        box(hx, base + mh, hz + 0.2f, mwx, mh, mwz, 0, 232, 232 - hr / 2, 238 - hr / 2);
         const int NS = 7, K = 12;
         for (int s = 0; s < NS; s++) {
             float a = s * (2.0f * PI / NS) + 0.4f;
-            float px = hx + cosf(a) * mw * 0.7f, py = hy + mh * 1.5f, pz = hz + sinf(a) * mw * 0.7f;
+            float px = hx + cosf(a) * mwx * 0.7f, py = base + mh * 1.6f, pz = hz + 0.2f + sinf(a) * mwz * 0.7f;
             float seg = fbs.hair / K;
             for (int k = 1; k <= K; k++) {
                 float tilt = (0.3f + k * 0.14f) * gather + sinf(gt * 1.8f + s * 1.3f + k * 0.45f) * 0.1f * (k * 0.1f);
                 px += cosf(a) * sinf(tilt) * seg; py += cosf(tilt) * seg; pz += sinf(a) * sinf(tilt) * seg;
                 if (py < gy + 0.35f) py = gy + 0.35f;
-                float sz = 0.36f - k * 0.013f;
-                int c = (k & 1) ? 206 : 184;
-                box(px, py, pz, sz, sz, sz, 0, c + hr / 3, c - hr / 3, c + 4 - hr / 3);
+                float sz2 = 0.36f - k * 0.013f;
+                int c = (k & 1) ? 238 : 218;
+                box(px, py, pz, sz2, sz2, sz2, 0, c, c - hr / 2, c + 4 - hr / 2);
             }
         }
-        /* gozler: uyanirken parlar, savasta kor kirmizi */
-        float e = fbs.state == FS_WAKE ? clampf(fbs.t / 4.0f, 0, 1) : 1.0f;
-        int er = (int)lerp(40, 255, e), eg = fbs.state == FS_WAKE ? (int)lerp(40, 235, e) : (fbs.phase2 ? 255 : 70), eb = fbs.state == FS_WAKE ? (int)lerp(50, 150, e) : (fbs.phase2 ? 255 : 30);
-        box(hx - 1.0f, fbs.g + 8.5f, fbs.cz - 1.04f, 0.2f, 0.14f, 0.04f, 0, er, eg, eb);
-        box(hx + 1.0f, fbs.g + 8.5f, fbs.cz - 1.04f, 0.2f, 0.14f, 0.04f, 0, er, eg, eb);
-        /* sac kamcisi */
-        if (fbs.state == FS_FIGHT && fbs.atk == 2) {
+        if (fbs.state == FS_FIGHT && fbs.atk == 2) { /* sac kamcisi */
             int warn = fbs.at < 0.9f;
             for (int i = 0; i < 12; i++) {
-                float r = 2.6f + i * 0.62f, c = cosf(fbs.wa), s = sinf(fbs.wa), sz = 0.42f - i * 0.018f;
-                box(hx + c * r, gy + 0.45f + sinf(gt * 9 + i) * 0.06f, hz + s * r, sz, sz * 0.9f, sz, 0, warn ? 235 : 214, warn ? 150 : 214, warn ? 150 : 220);
+                float r = 3.6f + i * 0.62f, c = cosf(fbs.wa), s = sinf(fbs.wa), sz2 = 0.42f - i * 0.018f;
+                box(hx + c * r, gy + 0.45f + sinf(gt * 9 + i) * 0.06f, hz + s * r, sz2, sz2 * 0.9f, sz2, 0, warn ? 240 : 232, warn ? 160 : 232, warn ? 160 : 238);
             }
         }
     }
@@ -9328,11 +9453,11 @@ static void draw_founder(void) {
             box(p->tx, gy + 0.03f, p->tz, 1.7f, 0.03f, 1.7f, 0, (int)(190 + 60 * pulse), 70, 70);
         } else if (p->stage == 1) {
             box(p->tx, gy + 0.03f, p->tz, 1.7f, 0.03f, 1.7f, 0, 230, 60, 60);
-            box(p->x, p->y, p->z, 0.5f, 2.4f, 0.5f, 0, 210, 210, 216);
+            box(p->x, p->y, p->z, 0.5f, 2.4f, 0.5f, 0, 232, 232, 238);
         } else {
             float rise = clampf(p->t / 0.15f, 0, 1), fall = p->t > 1.1f ? clampf(1.0f - (p->t - 1.1f) / 0.3f, 0, 1) : 1.0f, h = 2.6f * rise * fall;
-            box(p->tx, gy + h, p->tz, 0.62f, h, 0.62f, 0, 206, 206, 212);
-            box(p->tx, gy + h * 2.0f, p->tz, 0.85f, 0.35f * rise, 0.85f, 0, 184, 184, 190);
+            box(p->tx, gy + h, p->tz, 0.62f, h, 0.62f, 0, 228, 228, 234);
+            box(p->tx, gy + h * 2.0f, p->tz, 0.85f, 0.35f * rise, 0.85f, 0, 205, 205, 212);
         }
     }
     /* kirilan sac parcalari */
@@ -9340,8 +9465,9 @@ static void draw_founder(void) {
         FDeb *d = &fbs.deb[i];
         if (!d->on) continue;
         float k = d->life < 5.0f ? clampf(d->life / 5.0f, 0, 1) : 1.0f;
-        box(d->x, d->y, d->z, d->hx * k, d->hy * k, d->hz * k, d->x * 3.0f, 204, 204, 210);
+        box(d->x, d->y, d->z, d->hx * k, d->hy * k, d->hz * k, d->x * 3.0f, 230, 230, 236);
     }
+    bat_flush(); baton = 0;
 }
 static void draw_founder_hud(void) {
     if (cur_dim != 1 || !reborn || fbs.state != FS_FIGHT) return;
@@ -9354,31 +9480,33 @@ static void draw_founder_hud(void) {
     rect(x + w / 2, y - 2, 1, 10, RGBA(255, 255, 255, 120));
 }
 
-/* KURUCU BABA kitabi: altin blok (GOLDB) uzerinde SBRICK ise kucuk bir kitap cizilir; yakinda ekranda yazi cikar.
- * Konum bloklardan bulunur (kayit dosyasinda ek veri gerekmez). */
+/* KURUCU BABA kitabi: altin blok (GOLDB) uzerinde SBRICK + meydan fenerleri = kaide isareti. Heykelin yeri bundan bulunur
+ * (kayit dosyasinda ek veri gerekmez, kayit yuklenince de calisir). Kaidede kucuk bir kitap cizilir; yakinda ekranda yazi cikar. */
 static void draw_founder_book(void) {
-    if (!(cur_dim == 1 && reborn)) { fb_on = fb_near = 0; fb_ok = fb_head = fb_hair_ok = 0; return; }
-    if (gt - fb_last > 0.25f || gt < fb_last) {
-        fb_last = gt; fb_on = fb_near = 0;
-        int px = (int)floorf(pl.x), py = (int)floorf(pl.y), pz = (int)floorf(pl.z);
-        float best = 1e9f;
-        for (int z = pz - 20; z <= pz + 20; z++)
-            for (int x = px - 20; x <= px + 20; x++) {
-                if (x < 0 || z < 0 || x >= WX || z >= WZ) continue;
+    if (!(cur_dim == 1 && reborn)) { fb_on = fb_near = fb_ok = fb_have = 0; return; }
+    if (fb_have && (gt - fb_chkT > 0.5f || gt < fb_chkT)) { fb_chkT = gt; if (gb(fb_x, fb_y, fb_z) != GOLDB) fb_have = 0; }
+    if (!fb_have && fbs.state != FS_DONE && (gt - fb_scanT > 1.5f || gt < fb_scanT)) {
+        fb_scanT = gt;
+        for (int z = 6; z < WZ - 6 && !fb_have; z++)
+            for (int x = 6; x < WX - 6; x++) {
                 int h = topy[x + WX * z];
-                if (h < py - 6 || h > py + 6) continue;
-                for (int y = h; y >= h - 1 && y > 1; y--)
-                    if (world[IDX(x, y, z)] == GOLDB && world[IDX(x, y - 1, z)] == SBRICK && world[IDX(x, y + 1, z)] == AIR) {
-                        float d = (x + .5f - pl.x) * (x + .5f - pl.x) + (z + .5f - pl.z) * (z + .5f - pl.z);
-                        if (d < best) { best = d; fb_on = 1; fb_x = x; fb_y = y; fb_z = z; fb_near = d < 12.0f && fabsf(pl.y - fb_y) < 4.0f; }
-                    }
+                if (h < 3 || h > WY - 4) continue;
+                for (int y = h; y >= h - 1; y--) {
+                    if (world[IDX(x, y, z)] != GOLDB || world[IDX(x, y - 1, z)] != SBRICK || world[IDX(x, y + 1, z)] != AIR) continue;
+                    if (world[IDX(x - 4, y, z - 2)] != COBBLE || world[IDX(x - 4, y + 1, z - 2)] != GLOW) continue; /* meydan feneri: baska yapilarla karismasin */
+                    fb_x = x; fb_y = y; fb_z = z; fb_have = 1;
+                    fbs.cx = x; fbs.cz = z + 5; fbs.g = y - 1; /* heykel kaidenin 5 blok arkasinda, merkezde */
+                    break;
+                }
             }
     }
-    if (fb_on) { /* heykel sagligi: bas var mi, sac var mi */
-        int sx = fb_x, sz = fb_z + 5, sg = fb_y - 1;
-        fb_head = gb(sx, sg + 9, sz) == DARKROCK; fb_hair_ok = gb(sx, sg + 14, sz) == STONE; fb_ok = fb_head && fb_hair_ok;
-    } else fb_ok = fb_head = fb_hair_ok = 0;
-    if (!fb_on || gb(fb_x, fb_y, fb_z) != GOLDB) { fb_on = fb_near = 0; return; }
+    fb_on = fb_have; fb_ok = fb_have && fbs.state == FS_IDLE;
+    if (!fb_have) { fb_near = 0; return; }
+    if (gt - fb_last > 0.25f || gt < fb_last) {
+        fb_last = gt;
+        float d = (fb_x + .5f - pl.x) * (fb_x + .5f - pl.x) + (fb_z + .5f - pl.z) * (fb_z + .5f - pl.z);
+        fb_near = d < 12.0f && fabsf(pl.y - fb_y) < 4.0f;
+    }
     if (fbs.state != FS_IDLE) return; /* savas: kitap modeli cizilmez */
     float x = fb_x + 0.5f, y = fb_y + 1.0f, z = fb_z + 0.5f;
     if (!in_view(x, y + 0.1f, z, 0.6f)) return;
