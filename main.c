@@ -1784,7 +1784,7 @@ enum { T_GRASS_T, T_GRASS_S, T_DIRT, T_STONE, T_COBBLE, T_SAND, T_GRAVEL, T_LOG_
        T_WOOL, T_SHEARS, T_BED_TF, T_BED_TH, T_BED_SF, T_BED_SH, T_BED_ICON,
        T_FARM_D, T_FARM_W, T_WHEAT, T_CARROT = T_WHEAT + 4, T_CHEST_T = T_CARROT + 4, T_CHEST_S, T_CHEST_F,
        T_DOOR_LO, T_DOOR_HI, T_DOOR_ICON, T_OBSID, T_CRYOBS, T_NETHER, T_MAGMA, T_GOLDB, T_ROCK, T_DARKROCK,
-       T_MOSS, T_FRAME, T_ALTAR, T_HOE, T_SEEDS, T_WHEATI, T_BREAD, T_CARROTI, T_BUCKET, T_WBUCKET, T_ZPORTAL, T_KEYCORE, T_EARTHCORE, T_STAIRW_ICON, T_STAIRC_ICON, T_FBOOK, T_LAVA, T_SPAWNER, T_END };
+       T_MOSS, T_FRAME, T_ALTAR, T_HOE, T_SEEDS, T_WHEATI, T_BREAD, T_CARROTI, T_BUCKET, T_WBUCKET, T_ZPORTAL, T_KEYCORE, T_EARTHCORE, T_STAIRW_ICON, T_STAIRC_ICON, T_FBOOK, T_LAVA, T_SPAWNER, T_KHAIR, T_DCORE, T_END };
 _Static_assert(T_END <= 128, "doku atlasi 128 karo alir");
 
 /* blok -> {ust, yan, alt} doku */
@@ -1840,8 +1840,8 @@ static int item_tile(u8 id) {
     case KEYCORE: return T_KEYCORE;
     case EARTHCORE: return T_EARTHCORE;
     case FBOOK: return T_FBOOK;
-    case KHAIR: return T_WOOL;
-    case DCORE: return T_KEYCORE;
+    case KHAIR: return T_KHAIR;
+    case DCORE: return T_DCORE;
     }
     return T_TOOL + (id - TOOL0);
 }
@@ -2123,6 +2123,22 @@ static u32 tile_px2(int t, int x, int y) {
         if (d > 4.6f) return n > 0.5f ? col3(80, 170, 70, 0.85f + n * 0.3f, 255) : col3(50, 110, 220, 0.85f + n * 0.3f, 255);
         if (d > 2.6f) return col3(235, 90 + (int)(60 * n), 25, 0.9f + n * 0.25f, 255);
         return col3(255, 235, 140, 1.0f, 255);
+    }
+    if (t == T_KHAIR) { /* beyaz sac tutami: ustte altin bag, asagi dalgali teller */
+        if (y >= 3 && y <= 4 && x >= 5 && x <= 10) return col3(215, 165, 45, 0.9f + n * 0.2f, 255);
+        if (y < 1 || y > 14) return 0;
+        float w = y < 3 ? 2.2f : 2.0f + (y - 4) * 0.42f, dx = x - 7.5f - sinf(y * 0.55f) * 1.3f;
+        if (fabsf(dx) > w) return 0;
+        int c = ((int)floorf(dx + 20) & 1) ? 246 : 202;
+        return col3(c, c, c + 8, 0.95f + n * 0.08f, 255);
+    }
+    if (t == T_DCORE) { /* col cekirdegi: kum rengi cerceve icinde yesil girdapli kure */
+        float dx = x - 7.5f, dy = y - 7.5f, d = sqrtf(dx * dx + dy * dy);
+        if ((fabsf(dx) < 1.0f || fabsf(dy) < 1.0f) && d > 5.4f && d < 7.8f) return col3(225, 180, 80, 0.9f + n * 0.2f, 255);
+        if (d > 6.4f) return 0;
+        if (d > 5.2f) return col3(150, 110, 45, 0.9f + n * 0.2f, 255);
+        if (d < 1.6f) return col3(245, 255, 190, 1.0f, 255);
+        return sinf(atan2f(dy, dx) * 2 + d * 1.5f) > 0 ? col3(150, 245, 60, 0.9f + n * 0.2f, 255) : col3(30, 130, 45, 0.9f + n * 0.2f, 255);
     }
     if (t == T_FBOOK) { /* sac uzatma kitabi: mor kapak, altin sirt, cizgi cizgi acik gri sac teli, krem sayfa kenari */
         if (x < 3 || x > 12 || y < 2 || y > 13) return 0;
@@ -2449,10 +2465,13 @@ static u32 icon_sample(u8 id, float x, float y) {
     }
     return 0;
 }
+static int icon_cell(int id) { return id == FBOOK ? DOOR + 1 : (id == KHAIR ? DOOR + 2 : (id == DCORE ? DOOR + 3 : id)); }
 static void gen_icons(void) {
     memset(texwork, 0, sizeof(texwork));
-    for (int id = 1; id < NB && id < 128; id++) {
-        u32 *cell = texwork + (id / 8) * 32 * ICW + (id % 8) * 32;
+    for (int id = 1; id < NB; id++) {
+        int slot = icon_cell(id);
+        if (slot >= 128 || (id > DOOR && id <= DOOR + 3)) continue;
+        u32 *cell = texwork + (slot / 8) * 32 * ICW + (slot % 8) * 32;
         for (int py = 0; py < ICO; py++)
             for (int px = 0; px < ICO; px++) {
                 int r = 0, g = 0, b = 0, a = 0;
@@ -8941,7 +8960,7 @@ static void tspr(int x, int y, int w, int h, int tile, u32 col) {
 /* envanter ikonu */
 static void icon(int x, int y, int s, u8 id) {
     if (!id || id >= NB) return;
-    float u0 = (float)((id % 8) * 32), v0 = (float)((id / 8) * 32);
+    float u0 = (float)((icon_cell(id) % 8) * 32), v0 = (float)((icon_cell(id) / 8) * 32);
     bind_icons();
     sprite_uv(x, y, s, s, u0, v0, u0 + ICO, v0 + ICO, 0xFFFFFFFF);
     bind_atlas();
@@ -10234,33 +10253,49 @@ static void draw_founder(void) {
     baton = 0;
 }
 /* ---- COL SUNAGI ve COL DUNYASI ---- */
-static const int DZP[4][3] = {{-4, 3, 3}, {4, 3, 3}, {-4, -3, 4}, {4, -3, 4}}; /* sutun: x, z, yukseklik */
+static const int DZP[4][3] = {{-6, 2, 5}, {5, 2, 5}, {-6, -4, 7}, {5, -4, 7}}; /* sutun: x, z (2x2 kose), yukseklik */
 static void dz_altar(int ax, int g, int az, int raw, int open) {
 #define DS(X, Y, Z, B) do { if (raw) wset(X, Y, Z, B); else sb(X, Y, Z, B); } while (0)
-    for (int dz = -5; dz <= 5; dz++)
-        for (int dx = -6; dx <= 6; dx++) {
-            for (int y = g + 1; y <= g + 9; y++) DS(ax + dx, y, az + dz, AIR);
-            int in = abs(dx) <= 4 && abs(dz) <= 3;
-            DS(ax + dx, g, az + dz, in ? ((dz & 1) ? SBRICK : SANDSTONE) : SAND);
-            for (int y = g - 1; y >= g - 5; y--) DS(ax + dx, y, az + dz, SANDSTONE);
+    for (int dz = -7; dz <= 6; dz++)
+        for (int dx = -8; dx <= 8; dx++) {
+            int x = abs(dx), z = abs(dz);
+            u8 f = SAND;
+            if (x <= 7 && z <= 5) { /* ic ice desenli zemin */
+                int r = x > z ? x : z;
+                f = (x == 7 || z == 5) ? (((dx + dz) & 1) ? SBRICK : SAND) : (r == 4 ? SBRICK : (r == 2 ? MOSS : SANDSTONE));
+                if ((x == z && x >= 2 && x <= 4) || (!dx && z >= 2) || (!dz && x >= 2)) f = SBRICK;
+                if (x == 4 && z == 4) f = GOLDB;
+            }
+            for (int y = g + 1; y <= g + 13; y++) DS(ax + dx, y, az + dz, AIR);
+            DS(ax + dx, g, az + dz, f);
+            for (int y = g - 1; y >= g - 6; y--) DS(ax + dx, y, az + dz, SANDSTONE);
         }
-    for (int i = 0; i < 4; i++) { /* yikik tas sutunlar */
-        int zz = DZP[i][1] > 0 ? 2 : -3;
-        for (int y = 1; y <= DZP[i][2]; y++) {
-            DS(ax + DZP[i][0], g + y, az + zz, (y + i) % 3 ? ROCK : SBRICK);
-            if (y < DZP[i][2]) DS(ax + DZP[i][0], g + y, az + zz + 1, (y + i) % 4 ? ROCK : MOSS);
+    for (int i = 0; i < 4; i++) /* kalin, yipranmis dikili taslar */
+        for (int k = 0; k < 4; k++) {
+            int h = DZP[i][2], top = h - ((i == 3 && k == 1) ? 3 : ((i == 0 && k == 2) ? 1 : 0)); /* kirik koseler */
+            for (int y = 1; y <= top; y++) {
+                u8 b = y == 1 ? SBRICK : (y == h - 1 ? GOLDB : (y == h ? SBRICK : ((y * 3 + k + i) % 7 == 0 ? MOSS : ROCK)));
+                DS(ax + DZP[i][0] + (k & 1), g + y, az + DZP[i][1] + (k >> 1), b);
+            }
         }
-    }
-    DS(ax - 1, g, az, OBSID); DS(ax + 1, g, az, OBSID); DS(ax, g, az, open ? GLOW : CRYOBS);
-    DS(ax, g - 2, az, GLOW); DS(ax, g - 3, az, GOLDB); DS(ax, g - 4, az, GLOW); /* isaret */
+    static const int WALL[11] = {2, 3, 1, 0, 1, 0, 0, 2, 4, 3, 1}; /* arkada yikik duvar */
+    for (int i = 0; i < 11; i++) for (int y = 1; y <= WALL[i]; y++) DS(ax - 5 + i, g + y, az - 6, (i + y) % 4 ? SANDSTONE : SBRICK);
+    for (int i = 0; i < 4; i++) DS(ax + 8, g + 1, az - 2 + i, i == 2 ? SBRICK : ROCK); /* devrilmis sutun */
+    DS(ax - 8, g + 1, az, ROCK); DS(ax - 8, g + 1, az - 1, SBRICK); DS(ax - 8, g + 2, az - 1, ROCK); DS(ax - 7, g + 1, az + 5, SANDSTONE);
+    for (int s = -3; s <= 3; s += 6) { DS(ax + s, g + 1, az + 5, SBRICK); DS(ax + s, g + 2, az + 5, GLOW); } /* giris fenerleri */
+    DS(ax - 1, g, az, CRYOBS); DS(ax + 1, g, az, CRYOBS); DS(ax, g, az - 1, OBSID); DS(ax, g, az + 1, OBSID);
+    DS(ax, g, az, open ? GLOW : CRYOBS);
+    DS(ax, g - 2, az, GLOW); DS(ax, g - 3, az, GOLDB); DS(ax, g - 4, az, GLOW); DS(ax, g - 5, az, BRICK); /* isaret + surum */
 #undef DS
 }
 static int dz_find(void) {
-    for (int z = 6; z < WZ - 6; z++)
-        for (int x = 7; x < WX - 7; x++)
-            for (int y = 6; y < WY - 10; y++)
+    for (int z = 8; z < WZ - 8; z++)
+        for (int x = 9; x < WX - 9; x++)
+            for (int y = 6; y < WY - 14; y++)
                 if (gb(x, y, z) == GOLDB && gb(x, y + 1, z) == GLOW && gb(x, y - 1, z) == GLOW) {
-                    dz_on = 1; dz_x = x; dz_y = y + 3; dz_z = z; dz_t = 99; return 1;
+                    dz_on = 1; dz_x = x; dz_y = y + 3; dz_z = z; dz_t = 99;
+                    if (gb(x, y - 2, z) != BRICK) dz_altar(x, y + 3, z, 0, gb(x, y + 3, z) == GLOW); /* eski sunagi yenile */
+                    return 1;
                 }
     return 0;
 }
@@ -10292,7 +10327,7 @@ static void dz_place_overworld(void) { /* en buyuk col bolgesinin tam ortasi */
             if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; bx = q[k] % WX; bz = q[k] / WX; }
         }
     }
-    bx = bx < 8 ? 8 : (bx > WX - 9 ? WX - 9 : bx); bz = bz < 7 ? 7 : (bz > WZ - 8 ? WZ - 8 : bz);
+    bx = bx < 10 ? 10 : (bx > WX - 11 ? WX - 11 : bx); bz = bz < 9 ? 9 : (bz > WZ - 10 ? WZ - 10 : bz);
     int g = dz_sand_y(bx, bz);
     if (!g) g = SEA + 3;
     dz_altar(bx, g, bz, 0, 0);
@@ -10371,32 +10406,62 @@ static void dz_update(float dt) {
     if (!in) { dz_latch = 0; dz_pt = 0; }
     else if (!dz_latch) { if (dz_pt == 0) snd(SN_PORTAL, 1.0f, 1.2f); dz_pt += dt; if (dz_pt >= 1.2f) dz_travel(); }
 }
+static void dz_gem(float x, float y, float z, float s, float rot, int lit) { /* iki ucu sivri kristal */
+    for (int k = -3; k <= 3; k++) {
+        float w = s * (1.0f - abs(k) * 0.27f);
+        box(x, y + k * s * 0.42f, z, w, s * 0.22f, w, rot, lit ? 170 + k * 18 : 90 + k * 8, lit ? 255 : 150 + k * 10, lit ? 70 + k * 20 : 60);
+    }
+}
 static void dz_draw(void) {
-    if ((cur_dim != 0 && cur_dim != 4) || !dz_on || !in_view(dz_x + 0.5f, dz_y + 4.0f, dz_z + 0.5f, 9.0f)) return;
+    if ((cur_dim != 0 && cur_dim != 4) || !dz_on || !in_view(dz_x + 0.5f, dz_y + 5.0f, dz_z + 0.5f, 13.0f)) return;
     int open = gb(dz_x, dz_y, dz_z) == GLOW;
-    float cx = dz_x + 0.5f, cz = dz_z + 0.5f, ay = dz_y + 8.5f;
+    float cx = dz_x + 0.5f, cz = dz_z + 0.5f, g = dz_y + 1.0f, ay = g + 9.0f, py = g + 2.6f;
+    float u = open ? clampf(dz_t / 2.0f, 0, 1) : 0, gr = open ? sm(clampf((dz_t - 2.0f) / 2.0f, 0, 1)) : 0;
+    float tip[4][3];
     baton = 1;
-    for (int i = 0; i < 4; i++) { /* sutun tepesindeki yesil taslar + isinlar */
-        float x = cx + DZP[i][0], y = dz_y + DZP[i][2] + 1.25f, z = cz + (DZP[i][1] > 0 ? 2 : -3);
-        box(x, y, z, 0.22f, 0.25f, 0.22f, open ? gt * 3 : 0, 175, 220, 50);
+    for (int i = 0; i < 4; i++) {
+        float x = dz_x + DZP[i][0] + 1.0f, z = dz_z + DZP[i][1] + 1.0f, h = (float)DZP[i][2];
+        float y = g + h + 1.0f + sinf(gt * 1.6f + i * 1.5f) * 0.18f;
+        tip[i][0] = x; tip[i][1] = y; tip[i][2] = z;
+        dz_gem(x, y, z, 0.38f, gt * (open ? 2.5f : 0.6f) + i, open);
+        for (int j = 0; j < 4; j++) { /* on yuzdeki parlayan runler */
+            float p = open ? 0.6f + 0.4f * sinf(gt * 5 - j) : 0.35f;
+            box(x + ((j & 1) ? 0.18f : -0.18f), g + 1.4f + j * (h - 3.0f) / 3.0f, z + 1.03f, (j & 1) ? 0.12f : 0.34f, 0.09f, 0.03f, 0, (int)(190 * p), (int)(255 * p), (int)(80 * p));
+        }
         if (!open) continue;
-        float u = clampf(dz_t / 2.0f, 0, 1);
-        for (int j = 0; j <= (int)(28 * u); j++) {
-            float v = j / 28.0f, sz = 0.11f + 0.04f * sinf(gt * 10 - j * 0.8f);
-            box(lerp(x, cx, v), lerp(y, ay, v), lerp(z, cz, v), sz, sz, sz, 0, 190, 245, 60);
+        for (int j = 0; j <= (int)(26 * u); j++) { /* cift sarmal isin */
+            float v = j / 26.0f, a = gt * 9 - j * 0.7f, bx = lerp(x, cx, v), by = lerp(y, ay, v), bz = lerp(z, cz, v);
+            box(bx, by, bz, 0.13f, 0.13f, 0.13f, a, 235, 255, 170);
+            box(bx + cosf(a) * 0.3f, by + sinf(a) * 0.3f, bz, 0.07f, 0.07f, 0.07f, 0, 110, 230, 40);
         }
     }
-    if (open && dz_t > 2.0f) { /* donen yesil girdap */
-        float gr = sm(clampf((dz_t - 2.0f) / 2.0f, 0, 1)), py = dz_y + 3.0f;
-        box(cx, ay, cz, 0.35f * gr, 0.35f * gr, 0.35f * gr, gt * 4, 230, 255, 120);
-        for (int arm = 0; arm < 3; arm++)
-            for (int j = 0; j < 26; j++) {
-                float v = j / 25.0f, a = arm * 2.094f + v * 5.5f - gt * 2.5f, r = (0.15f + v * 2.1f) * gr;
-                box(cx + cosf(a) * r, py + sinf(a) * r, cz, 0.1f + v * 0.1f, 0.1f + v * 0.1f, 0.1f, 0, 90 + (int)(120 * (1 - v)), 255, 40);
+    if (!open) dz_gem(cx, g + 1.1f + sinf(gt * 1.3f) * 0.15f, cz, 0.22f, gt * 0.5f, 0); /* uyuyan yuva tasi */
+    if (open) dz_gem(cx, ay, cz, 0.75f * u, gt * 3, 1);
+    if (gr > 0) { /* girdap: dort kollu sarmal ve cift cerceve */
+        for (int arm = 0; arm < 4; arm++)
+            for (int j = 0; j < 20; j++) {
+                float v = j / 19.0f, a = arm * (PI / 2) + v * 4.6f - gt * 2.8f, r = (0.2f + v * 2.1f) * gr, sz = 0.09f + v * 0.13f;
+                box(cx + cosf(a) * r, py + sinf(a) * r, cz + sinf(a * 2 + gt * 3) * 0.08f, sz, sz, 0.07f, 0, (int)(235 - 185 * v), 255 - (int)(50 * v), (int)(180 - 140 * v));
             }
-        for (int k = 0; k < 36; k++) { float a = k * (PI / 18) + gt; box(cx + cosf(a) * 2.35f * gr, py + sinf(a) * 2.35f * gr, cz, 0.17f, 0.17f, 0.14f, 0, 60, 210, 40); }
+        for (int k = 0; k < 40; k++) {
+            float a = k * (PI / 20), r = (2.45f + sinf(a * 5 + gt * 6) * 0.12f) * gr;
+            box(cx + cosf(a + gt * 0.8f) * r, py + sinf(a + gt * 0.8f) * r, cz, 0.18f, 0.18f, 0.16f, 0, 70, (k & 1) ? 235 : 170, 35);
+        }
+        box(cx, g + 7.0f - 1.2f * (1 - gr), cz, 0.1f, 1.6f * gr, 0.1f, gt * 5, 220, 255, 150); /* tepeden besleyen isin */
     }
-    bat_flush(); baton = 0;
+    bat_flush();
+    sceGuEnable(GU_BLEND); sceGuDepthMask(GU_TRUE);
+    if (gr > 0) { /* yumusak isik katmanlari */
+        for (int k = 0; k < 3; k++) { box_alpha = 55; box(cx, py, cz, (2.2f - k * 0.55f) * gr, (1.2f + k * 0.45f) * gr, 0.02f + k * 0.01f, 0, 90, 255, 70); }
+    }
+    for (int i = 0; i < 14; i++) { /* yukselen toz / enerji zerreleri */
+        float p = fmodf(gt * (open ? 0.5f : 0.18f) + i * 0.0714f, 1.0f), a = i * 2.39996f, r = 1.0f + (i % 5) * 0.8f;
+        box_alpha = (int)(220 * sinf(p * PI));
+        box(cx + cosf(a + p) * r, g + p * (open ? 6.0f : 2.0f), cz + sinf(a + p) * r, 0.07f, 0.07f, 0.07f, a, open ? 180 : 240, open ? 255 : 210, open ? 80 : 130);
+    }
+    for (int i = 0; i < 4 && open; i++) { box_alpha = (int)(70 * u); box(tip[i][0], tip[i][1], tip[i][2], 0.7f, 0.7f, 0.7f, gt, 150, 255, 60); }
+    box_alpha = 255; bat_flush(); sceGuDepthMask(GU_FALSE); sceGuDisable(GU_BLEND);
+    baton = 0;
 }
 static void draw_founder_hud(void) {
     if (cur_dim != 1 || !reborn || fbs.state != FS_FIGHT) return;
