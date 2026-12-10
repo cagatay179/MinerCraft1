@@ -3362,7 +3362,7 @@ static void gen_world(u32 sd) {
 typedef struct { float x, y, z, vx, vy, vz; int ground; float impact; } Ent;
 typedef struct { u8 id, n; u16 d; } Slot; /* d = asinma (dayaniklilik) */
 typedef struct { int alive, type; Ent e; float yaw, hp, hurt, timer, dx, dz, atk, anim, panic, shorn, voice, stepT;
-    float stun, windup, memory, lx, lz; } Mob; /* sersemleme, saldiri hazirligi, hafiza, son gorulen yer */
+    float stun, windup, memory, lx, lz, losT; int los; } Mob; /* sersemleme, saldiri hazirligi, hafiza, son gorulen yer */
 enum { MOB_PIG, MOB_ZOMBIE, MOB_SHEERHA, MOB_SHEEP };
 typedef struct { int alive; u8 id, n; u16 d; Ent e; float age, delay; } Item;
 #define MAXMOB 18
@@ -6689,7 +6689,9 @@ static void update_mobs(float dt) {
         int chasing = 0, sees = 0;
         if (angry) { /* gorme / duyma ve hafiza */
             float hear = sneak ? 2.5f : (sprint ? 10.0f : 6.0f);
-            sees = d < 24 && mob_sees(m);
+            m->losT -= dt;
+            if (m->losT <= 0) { m->losT = 0.18f + (i % 5) * 0.012f; m->los = d < 24 && mob_sees(m); } /* her karede isin atma */
+            sees = m->los;
             if (sees || d < hear) { m->memory = 6.0f; m->lx = pl.x; m->lz = pl.z; }
             else if (m->memory > 0) m->memory -= dt;
             chasing = m->memory > 0;
@@ -8054,7 +8056,8 @@ static void vdraw(const V3 *v, int n) {
 }
 static void box(float cx, float cy, float cz, float hx, float hy, float hz, float yw, int r, int g, int b) {
     V3 *v = vbuf(36);
-    float s = sinf(yw), c = cosf(yw), px[8], py[8], pz[8];
+    float s = 0, c = 1, px[8], py[8], pz[8];
+    if (yw != 0) { s = sinf(yw); c = cosf(yw); }
     for (int i = 0; i < 8; i++) {
         float lx = (i & 1) ? hx : -hx, ly = (i & 2) ? hy : -hy, lz = (i & 4) ? hz : -hz;
         px[i] = cx + lx * c + lz * s; py[i] = cy + ly; pz[i] = cz - lx * s + lz * c;
@@ -9791,14 +9794,14 @@ static void fm_draw(float ox, float oy, float oz, int hair, float sink) {
             col[0] = col[1] = (u8)w; col[2] = (u8)(w > 250 ? 255 : w + 5); sh = 0.8f + 0.2f * fmaxf(0, dot);
         }
         u32 cc = mk(col, sh, 255);
-        V3 *v = vbuf(12);
-        static const int T[12] = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2}; /* cift tarafli: sargi yonu fark etmez */
-        for (int k = 0; k < 12; k++) {
+        V3 *v = vbuf(6);
+        static const int T[6] = {0, 1, 2, 0, 2, 3}; /* GU_CULL_FACE kapali: tek sargi yeter */
+        for (int k = 0; k < 6; k++) {
             int q = T[k];
             v[k].u = v[k].v = 0; v[k].c = cc;
             v[k].x = ox + f->p[q][0] + dx; v[k].y = oy + f->p[q][1] + dy; v[k].z = oz + f->p[q][2] + dz;
         }
-        vdraw(v, 12);
+        vdraw(v, 6);
     }
 }
 /* bir sutunu hedef yukseklige getirir: ustu temizlenir (water: SEA'ya kadar su), altina dolgu */
@@ -10169,6 +10172,7 @@ static void park_build(void) {
     plk_set(bx, h - 1, bz, GOLDB); plk_set(bx, h - 2, bz, GLOW); plk_set(bx, h - 3, bz, GOLDB); /* isaret */
     plk_on = 1; plk_x = bx; plk_y = h; plk_z = bz; plk_beacon = 120.0f;
 }
+static int next_gold(int *i, int *x, int *y, int *z);
 static void fb_reward(void) {
     plk_set(fbs.cx, fbs.g - 1, fbs.cz, GOLDB); plk_set(fbs.cx, fbs.g - 2, fbs.cz, GOLDB); plk_set(fbs.cx, fbs.g - 3, fbs.cz, GLOW);
     ws_on = 1; ws_t = 0; ex_scanned = 1;
@@ -10178,13 +10182,12 @@ static void fb_reward(void) {
 static void fb_extra_update(float dt) {
     if (!ex_scanned) { /* kayit yuklendi: isaretleri bul */
         ex_scanned = 1;
-        for (int z = 0; z < WZ; z++)
-            for (int x = 0; x < WX; x++)
-                for (int y = 2; y < WY - 2; y++) {
-                    if (gb(x, y, z) != GOLDB) continue;
-                    if (gb(x, y - 1, z) == GOLDB && gb(x, y - 2, z) == GLOW) { fbs.cx = x; fbs.g = y + 1; fbs.cz = z; fbs.state = FS_DONE; ws_on = 1; ws_t = 99; }
-                    if (gb(x, y - 1, z) == GLOW && gb(x, y - 2, z) == GOLDB) { plk_on = 1; plk_x = x; plk_y = y + 1; plk_z = z; }
-                }
+        int i = 0, x, y, z;
+        while (next_gold(&i, &x, &y, &z)) {
+            if (y < 2 || y >= WY - 2) continue;
+            if (gb(x, y - 1, z) == GOLDB && gb(x, y - 2, z) == GLOW) { fbs.cx = x; fbs.g = y + 1; fbs.cz = z; fbs.state = FS_DONE; ws_on = 1; ws_t = 99; }
+            if (gb(x, y - 1, z) == GLOW && gb(x, y - 2, z) == GOLDB) { plk_on = 1; plk_x = x; plk_y = y + 1; plk_z = z; }
+        }
     }
     if (ws_on) {
         float before = ws_t; ws_t += dt;
@@ -10225,10 +10228,10 @@ static void draw_founder(void) {
     }
     if (plk_on && in_view(plk_x + 30.0f, plk_y + 8.0f, plk_z + 18.0f, 40.0f)) {
         float fx = plk_x + 14.0f, fy = plk_y + 12.5f, fz = plk_z + 11.0f; /* donme dolap */
-        for (int k = 0; k < 40; k++) { float a = k * (PI / 20) + gt * 0.35f; box(fx + cosf(a) * 9, fy + sinf(a) * 9, fz, 0.45f, 0.45f, 0.3f, 0, 220, 60, 70); }
+        for (int k = 0; k < 28; k++) { float a = k * (PI / 14) + gt * 0.35f; box(fx + cosf(a) * 9, fy + sinf(a) * 9, fz, 0.6f, 0.6f, 0.3f, 0, 220, 60, 70); }
         for (int k = 0; k < 8; k++) {
             float a = k * (PI / 4) + gt * 0.35f, c = cosf(a), sn_ = sinf(a);
-            for (int j = 1; j < 9; j++) box(fx + c * j, fy + sn_ * j, fz, 0.18f, 0.18f, 0.18f, 0, 235, 235, 240);
+            for (int j = 2; j < 9; j += 2) box(fx + c * j, fy + sn_ * j, fz, 0.28f, 0.28f, 0.18f, 0, 235, 235, 240);
             box(fx + c * 9, fy + sn_ * 9 - 1.1f, fz, 0.9f, 0.6f, 0.8f, 0, (k & 1) ? 250 : 70, (k & 2) ? 200 : 110, (k & 1) ? 60 : 230);
         }
         for (int s = -1; s <= 1; s += 2)
@@ -10288,15 +10291,23 @@ static void dz_altar(int ax, int g, int az, int raw, int open) {
     DS(ax, g - 2, az, GLOW); DS(ax, g - 3, az, GOLDB); DS(ax, g - 4, az, GLOW); DS(ax, g - 5, az, BRICK); /* isaret + surum */
 #undef DS
 }
+/* dunyada sonraki GOLDB: isaret aramak icin tum hucreleri tek tek gezmekten cok daha hizli */
+static int next_gold(int *i, int *x, int *y, int *z) {
+    const u8 *p = *i < NW ? memchr(world + *i, GOLDB, NW - *i) : NULL;
+    if (!p) return 0;
+    int k = (int)(p - world); *i = k + 1;
+    *x = k % WX; *z = (k / WX) % WZ; *y = k / (WX * WZ);
+    return 1;
+}
 static int dz_find(void) {
-    for (int z = 8; z < WZ - 8; z++)
-        for (int x = 9; x < WX - 9; x++)
-            for (int y = 6; y < WY - 14; y++)
-                if (gb(x, y, z) == GOLDB && gb(x, y + 1, z) == GLOW && gb(x, y - 1, z) == GLOW) {
-                    dz_on = 1; dz_x = x; dz_y = y + 3; dz_z = z; dz_t = 99;
-                    if (gb(x, y - 2, z) != BRICK) dz_altar(x, y + 3, z, 0, gb(x, y + 3, z) == GLOW); /* eski sunagi yenile */
-                    return 1;
-                }
+    int i = 0, x, y, z;
+    while (next_gold(&i, &x, &y, &z)) {
+        if (x < 9 || x >= WX - 9 || z < 8 || z >= WZ - 8 || y < 6 || y >= WY - 14) continue;
+        if (gb(x, y + 1, z) != GLOW || gb(x, y - 1, z) != GLOW) continue;
+        dz_on = 1; dz_x = x; dz_y = y + 3; dz_z = z; dz_t = 99;
+        if (gb(x, y - 2, z) != BRICK) dz_altar(x, y + 3, z, 0, gb(x, y + 3, z) == GLOW); /* eski sunagi yenile */
+        return 1;
+    }
     return 0;
 }
 static int dz_sand_y(int x, int z) { /* kumlu col sutunuysa yuzey yuksekligi, degilse 0 */
@@ -10418,6 +10429,9 @@ static void dz_draw(void) {
     float cx = dz_x + 0.5f, cz = dz_z + 0.5f, g = dz_y + 1.0f, ay = g + 9.0f, py = g + 2.6f;
     float u = open ? clampf(dz_t / 2.0f, 0, 1) : 0, gr = open ? sm(clampf((dz_t - 2.0f) / 2.0f, 0, 1)) : 0;
     float tip[4][3];
+    float ex = cam.ex - cx, ez = cam.ez - cz;
+    int far_ = ex * ex + ez * ez > 24.0f * 24.0f; /* uzakta yari ayrinti */
+    int nb = far_ ? 9 : 18, na = far_ ? 8 : 14, nr = far_ ? 16 : 28;
     baton = 1;
     for (int i = 0; i < 4; i++) {
         float x = dz_x + DZP[i][0] + 1.0f, z = dz_z + DZP[i][1] + 1.0f, h = (float)DZP[i][2];
@@ -10429,9 +10443,9 @@ static void dz_draw(void) {
             box(x + ((j & 1) ? 0.18f : -0.18f), g + 1.4f + j * (h - 3.0f) / 3.0f, z + 1.03f, (j & 1) ? 0.12f : 0.34f, 0.09f, 0.03f, 0, (int)(190 * p), (int)(255 * p), (int)(80 * p));
         }
         if (!open) continue;
-        for (int j = 0; j <= (int)(26 * u); j++) { /* cift sarmal isin */
-            float v = j / 26.0f, a = gt * 9 - j * 0.7f, bx = lerp(x, cx, v), by = lerp(y, ay, v), bz = lerp(z, cz, v);
-            box(bx, by, bz, 0.13f, 0.13f, 0.13f, a, 235, 255, 170);
+        for (int j = 0; j <= (int)(nb * u); j++) { /* cift sarmal isin */
+            float v = j / (float)nb, a = gt * 9 - j * 0.9f, bx = lerp(x, cx, v), by = lerp(y, ay, v), bz = lerp(z, cz, v);
+            box(bx, by, bz, 0.17f, 0.17f, 0.17f, 0, 235, 255, 170);
             box(bx + cosf(a) * 0.3f, by + sinf(a) * 0.3f, bz, 0.07f, 0.07f, 0.07f, 0, 110, 230, 40);
         }
     }
@@ -10439,13 +10453,13 @@ static void dz_draw(void) {
     if (open) dz_gem(cx, ay, cz, 0.75f * u, gt * 3, 1);
     if (gr > 0) { /* girdap: dort kollu sarmal ve cift cerceve */
         for (int arm = 0; arm < 4; arm++)
-            for (int j = 0; j < 20; j++) {
-                float v = j / 19.0f, a = arm * (PI / 2) + v * 4.6f - gt * 2.8f, r = (0.2f + v * 2.1f) * gr, sz = 0.09f + v * 0.13f;
+            for (int j = 0; j < na; j++) {
+                float v = j / (float)(na - 1), a = arm * (PI / 2) + v * 4.6f - gt * 2.8f, r = (0.2f + v * 2.1f) * gr, sz = (0.11f + v * 0.15f) * (far_ ? 1.5f : 1.0f);
                 box(cx + cosf(a) * r, py + sinf(a) * r, cz + sinf(a * 2 + gt * 3) * 0.08f, sz, sz, 0.07f, 0, (int)(235 - 185 * v), 255 - (int)(50 * v), (int)(180 - 140 * v));
             }
-        for (int k = 0; k < 40; k++) {
-            float a = k * (PI / 20), r = (2.45f + sinf(a * 5 + gt * 6) * 0.12f) * gr;
-            box(cx + cosf(a + gt * 0.8f) * r, py + sinf(a + gt * 0.8f) * r, cz, 0.18f, 0.18f, 0.16f, 0, 70, (k & 1) ? 235 : 170, 35);
+        for (int k = 0; k < nr; k++) {
+            float a = k * (2 * PI / nr), r = (2.45f + sinf(a * 5 + gt * 6) * 0.12f) * gr;
+            box(cx + cosf(a + gt * 0.8f) * r, py + sinf(a + gt * 0.8f) * r, cz, 0.23f, 0.23f, 0.16f, 0, 70, (k & 1) ? 235 : 170, 35);
         }
         box(cx, g + 7.0f - 1.2f * (1 - gr), cz, 0.1f, 1.6f * gr, 0.1f, gt * 5, 220, 255, 150); /* tepeden besleyen isin */
     }
