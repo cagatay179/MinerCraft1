@@ -3230,7 +3230,8 @@ static void gen_world(u32 sd) {
 /* ---------------- oyun durumu ---------------- */
 typedef struct { float x, y, z, vx, vy, vz; int ground; float impact; } Ent;
 typedef struct { u8 id, n; u16 d; } Slot; /* d = asinma (dayaniklilik) */
-typedef struct { int alive, type; Ent e; float yaw, hp, hurt, timer, dx, dz, atk, anim, panic, shorn, voice, stepT; } Mob;
+typedef struct { int alive, type; Ent e; float yaw, hp, hurt, timer, dx, dz, atk, anim, panic, shorn, voice, stepT;
+    float stun, windup, memory, lx, lz; } Mob; /* sersemleme, saldiri hazirligi, hafiza, son gorulen yer */
 enum { MOB_PIG, MOB_ZOMBIE, MOB_SHEERHA, MOB_SHEEP };
 typedef struct { int alive; u8 id, n; u16 d; Ent e; float age, delay; } Item;
 #define MAXMOB 18
@@ -3261,6 +3262,12 @@ static char msg[64];
 static float msgT;
 static int menuSel, invTab, invCur, invHeld = -1, palCur, recCur;
 static float food = 20, sat = 5, exh, starveT, eatT, swingP, equipT, bobT, handSpd, fovAdd, eyeH = 1.62f;
+/* ---- KILIC KOMBOSU: 1 normal, 2 hizli, 3 yavas + fazla hasar ---- */
+static int cmb_step, cmb_hit, cmb_queue;      /* cmb_step: 0..2 */
+static float cmb_t = -1, cmb_win, cmb_rest;   /* cmb_t: -1 bos, 0..1 vurus ilerlemesi */
+static const float CMB_DUR[3] = {0.38f, 0.27f, 0.62f}; /* saniye */
+static const float CMB_IMP[3] = {0.45f, 0.45f, 0.66f}; /* hasarin islendigi an */
+static const float CMB_MUL[3] = {1.0f, 1.0f, 2.0f};    /* hasar carpani */
 static int sneak, titSel, titMsg, lastHot = -1;
 static u8 lastHotId;
 static u16 add_d, spawn_d;
@@ -5777,10 +5784,13 @@ static void shear_sheep(Mob *m) {
     wear(1);
 }
 static int mob_voice(int t) { return t == MOB_PIG ? SN_OINK : (t == MOB_SHEEP ? SN_BAA : (t == MOB_ZOMBIE ? SN_GROAN : SN_BEEP)); }
-static void attack_mob(Mob *m) {
-    m->hp -= mode == 0 ? 20 : weapon_damage(); m->hurt = 0.35f; m->panic = 4.0f;
+static void attack_mob(Mob *m, float mul, int heavy) {
+    m->hp -= (mode == 0 ? 20 : weapon_damage()) * mul;
+    m->stun = heavy ? 0.55f : 0.20f; m->windup = 0; m->memory = 8.0f; m->lx = pl.x; m->lz = pl.z;
+    if (heavy && m->type == MOB_SHEERHA) m->atk = fmaxf(0, m->atk - 0.6f); m->hurt = 0.35f; m->panic = 4.0f;
     float dx, dy, dz; look_dir(&dx, &dy, &dz);
-    m->e.vx = dx * 7; m->e.vz = dz * 7; m->e.vy = 5;
+    float kb = heavy ? 9.0f : 4.0f; /* ilk iki vurusta menzilde kalir */
+    m->e.vx = dx * kb; m->e.vz = dz * kb; m->e.vy = heavy ? 6.0f : 3.5f;
     snd_at(SN_HIT, m->e.x, m->e.y + 0.5f, m->e.z, 0.9f, 1.0f);
     snd_at(mob_voice(m->type), m->e.x, m->e.y + 0.5f, m->e.z, 0.8f, 1.25f);
     if (mode == 1) { exh += 0.1f; if (tool_kind(inv[hot].id) >= 0) wear(tool_kind(inv[hot].id) == 3 ? 1 : 2); }
@@ -6055,9 +6065,11 @@ static void update_player(float dt, const SceCtrlData *pad, u32 pr) {
     /* kir / saldir / koy */
     atkcd -= dt; brkcd -= dt; placecd -= dt;
     /* el animasyonu: vurus, esya degistirme, yururken sallanma */
-    if ((B & PSP_CTRL_RTRIGGER) && swingP <= 0) swingP = 0.001f;
+    int sword = tool_kind(inv[hot].id) == 3;
+    if (!sword) { cmb_t = -1; cmb_step = 0; cmb_queue = 0; }
+    if (!sword && (B & PSP_CTRL_RTRIGGER) && swingP <= 0) swingP = 0.001f;
     if ((pr & PSP_CTRL_LTRIGGER) && swingP <= 0) swingP = 0.001f;
-    if (swingP > 0) { swingP += dt / 0.30f; if (swingP >= 1) swingP = (B & PSP_CTRL_RTRIGGER) ? 0.001f : 0; }
+    if (swingP > 0) { swingP += dt / 0.30f; if (swingP >= 1) swingP = (!sword && (B & PSP_CTRL_RTRIGGER)) ? 0.001f : 0; }
     if (hot != lastHot || inv[hot].id != lastHotId) { lastHot = hot; lastHotId = inv[hot].id; equipT = 1; }
     equipT = fmaxf(0, equipT - dt * 4.5f);
     handSpd += ((pl.ground ? sqrtf(pl.vx * pl.vx + pl.vz * pl.vz) : 0) - handSpd) * clampf(10 * dt, 0, 1);
@@ -6086,7 +6098,40 @@ static void update_player(float dt, const SceCtrlData *pad, u32 pr) {
     float fdist = 0; int fh = founder_target(r.hit, r.x, r.y, r.z, r.dist, &fdist); /* nisan alinan Kurucu Baba (heykel / sac) */
     if (fh && mi >= 0 && fdist >= md) fh = 0;
     if (fh) { mi = -1; bh = 0; dh = 0; mobTag = "KURUCU BABA"; }
-    if (B & PSP_CTRL_RTRIGGER) { /* R: kir / saldir */
+    if (sword) {
+        int target = fh || dh || bh || mi >= 0;
+        int held = (B & PSP_CTRL_RTRIGGER) != 0;
+        cmb_rest -= dt;
+        if (cmb_t < 0 && cmb_win > 0) { cmb_win -= dt; if (cmb_win <= 0) cmb_step = 0; }
+        if (cmb_t >= 0 && (pr & PSP_CTRL_RTRIGGER)) cmb_queue = 1;
+        if (cmb_t < 0 && cmb_rest <= 0 && (cmb_queue || (held && (target || !r.hit)))) {
+            cmb_t = 0; cmb_hit = 0; cmb_queue = 0; swingP = 0;
+            snd(SN_CLOTH, 0.7f, cmb_step == 2 ? 0.8f : (cmb_step == 1 ? 1.9f : 1.5f)); /* savurma sesi */
+        }
+        if (cmb_t >= 0) {
+            cmb_t += dt / CMB_DUR[cmb_step];
+            int parry = dh && dwh == 2 && dev.hs == HS_FLY; /* ucan kafayi savusturma: beklemeden */
+            if (!cmb_hit && (cmb_t >= CMB_IMP[cmb_step] || parry) && target) {
+                float mul = CMB_MUL[cmb_step], dmg = (mode == 0 ? 12.0f : weapon_damage()) * mul;
+                cmb_hit = 1;
+                if (fh) founder_hit(dmg);
+                else if (dh) devil_hit(dwh, dmg);
+                else if (bh) boss_hit(dmg);
+                else attack_mob(&mobs[mi], mul, cmb_step == 2);
+                if (cmb_step == 2) snd(SN_HIT, 1.0f, 0.6f); /* agir vurus */
+                if (mode == 1) { exh += 0.1f; if (tool_kind(inv[hot].id) == 3) wear(1); }
+            }
+            if (cmb_t >= 1) {
+                if (cmb_step == 2) cmb_rest = 0.18f; /* agir vurustan sonra toparlanma */
+                cmb_step = (cmb_step + 1) % 3; cmb_t = -1; cmb_win = 0.6f;
+            }
+        }
+        if (target || cmb_t >= 0) { brk_p = 0; brk_x = -1; }
+        else if (held && r.hit && swingP <= 0) swingP = 0.001f; /* kilicla blok kirma */
+    }
+    if (sword && (fh || dh || bh || mi >= 0 || cmb_t >= 0)) {
+        /* saldiri yukarida islendi */
+    } else if (B & PSP_CTRL_RTRIGGER) { /* R: kir / saldir */
         if (fh) {
             brk_p = 0;
             if (atkcd <= 0) {
@@ -6107,7 +6152,7 @@ static void update_player(float dt, const SceCtrlData *pad, u32 pr) {
             }
         } else if (mi >= 0) {
             brk_p = 0;
-            if (atkcd <= 0) { atkcd = 0.45f; attack_mob(&mobs[mi]); }
+            if (atkcd <= 0) { atkcd = 0.45f; attack_mob(&mobs[mi], 1.0f, 0); }
         } else if (r.hit && !unbreakable(gb(r.x, r.y, r.z))) {
             if (r.x != brk_x || r.y != brk_y || r.z != brk_z) { brk_x = r.x; brk_y = r.y; brk_z = r.z; brk_p = 0; }
             float need = mode == 0 ? 0 : break_time(gb(r.x, r.y, r.z));
@@ -6198,6 +6243,44 @@ static void try_spawn(void) {
     if (night() && cnt - passive < 8 && rndf() < 0.7f) spawn_mob(rndf() < 0.3f ? MOB_SHEERHA : MOB_ZOMBIE, x + .5f, y + 1, z + .5f);
     else if (passive < 10 && !night() && gb(x, y, z) == GRASS) spawn_mob(rndf() < 0.55f ? MOB_SHEEP : MOB_PIG, x + .5f, y + 1, z + .5f);
 }
+/* ---- yaratik yapay zekasi yardimcilari ---- */
+static float wrapa_m(float a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }
+static int mob_sees(const Mob *m) { /* arada duvar var mi */
+    float ax = m->e.x, ay = m->e.y + mob_h(m->type) * 0.85f, az = m->e.z;
+    float dx = pl.x - ax, dy = pl.y + eyeH - ay, dz = pl.z - az;
+    int n = (int)(sqrtf(dx * dx + dy * dy + dz * dz) * 2.0f) + 1;
+    for (int k = 1; k < n; k++) {
+        float t = (float)k / n;
+        if (opaque_b(gb((int)floorf(ax + dx * t), (int)floorf(ay + dy * t), (int)floorf(az + dz * t)))) return 0;
+    }
+    return 1;
+}
+/* (wx,wz) yonunde yurunebilir mi: yuksek duvar, ucurum, (dolasirken) su yok */
+static int mob_path_ok(const Mob *m, float wx, float wz, int chasing) {
+    int x = (int)floorf(m->e.x + wx * 0.9f), z = (int)floorf(m->e.z + wz * 0.9f), y = (int)floorf(m->e.y + 0.1f);
+    int tall = mob_h(m->type) > 1.0f;
+    if (solid_b(gb(x, y, z))) return !solid_b(gb(x, y + 1, z)) && !(tall && solid_b(gb(x, y + 2, z))); /* tek blok: ziplar */
+    if (tall && solid_b(gb(x, y + 1, z))) return 0;
+    for (int k = 0; k <= (chasing ? 4 : 2); k++) {
+        u8 b = gb(x, y - k, z);
+        if (b == FIRE || b == CACTUS || b == MAGMA) return 0;
+        if (is_water(b)) return chasing || is_water(gb(x, y, z));
+        if (solid_b(b)) return 1;
+    }
+    return 0;
+}
+/* engel varsa yanindan dolanacak yon secer */
+static void mob_steer(const Mob *m, int i, float *wx, float *wz, int chasing) {
+    static const float A[7] = {0, 0.7f, -0.7f, 1.4f, -1.4f, 2.2f, -2.2f};
+    if (!*wx && !*wz) return;
+    float side = (i & 1) ? 1.0f : -1.0f;
+    for (int k = 0; k < 7; k++) {
+        float c = cosf(A[k] * side), s = sinf(A[k] * side);
+        float x = *wx * c - *wz * s, z = *wx * s + *wz * c;
+        if (mob_path_ok(m, x, z, chasing)) { *wx = x; *wz = z; return; }
+    }
+    *wx = *wz = 0;
+}
 static void update_mobs(float dt) {
     spawnT -= dt;
     if (spawnT <= 0) { spawnT = 3; if (!cur_dim && !(void_done && !reborn)) try_spawn(); } /* yikik yeryuzunde canavar cikmaz */
@@ -6218,10 +6301,31 @@ static void update_mobs(float dt) {
         /* yaratici modda hicbir yaratik oyuncuyu hedef almaz */
         int angry = mode == 1 && mob_hostile(m->type);
         float wx = 0, wz = 0, sp = 1.1f;
-        if (angry && m->type == MOB_SHEERHA) { /* patlayici bocek */
-            sp = 2.3f;
-            if (d < 24) { wx = dx / d; wz = dz / d; }
-            if (d < 3.0f && fabsf(pl.y - m->e.y) < 2.0f) {
+        if (m->stun > 0) m->stun -= dt;
+        int chasing = 0, sees = 0;
+        if (angry) { /* gorme / duyma ve hafiza */
+            float hear = sneak ? 2.5f : (sprint ? 10.0f : 6.0f);
+            sees = d < 24 && mob_sees(m);
+            if (sees || d < hear) { m->memory = 6.0f; m->lx = pl.x; m->lz = pl.z; }
+            else if (m->memory > 0) m->memory -= dt;
+            chasing = m->memory > 0;
+        } else m->memory = 0;
+        if (chasing) {
+            float tx = m->lx - m->e.x, tz = m->lz - m->e.z, td = sqrtf(tx * tx + tz * tz);
+            if (td > 0.6f) { wx = tx / td; wz = tz / td; }
+            else if (!sees) m->memory = fminf(m->memory, 1.5f);
+        } else { /* barisci dolasma; vurulan hayvan kacar */
+            m->timer -= dt;
+            if (m->timer <= 0) {
+                m->timer = 2 + rndf() * 4;
+                if (rndf() < 0.6f) { float a = rndf() * 2 * PI; m->dx = cosf(a); m->dz = sinf(a); } else m->dx = m->dz = 0;
+            }
+            wx = m->dx; wz = m->dz;
+            if (m->panic > 0 && !mob_hostile(m->type)) { wx = -dx / d; wz = -dz / d; sp = 2.8f; }
+        }
+        if (m->type == MOB_SHEERHA) { /* patlayici bocek: gormeden patlamaz, kacinca fitil yavasca soner */
+            if (chasing) sp = 2.3f;
+            if (angry && d < 3.0f && fabsf(pl.y - m->e.y) < 2.0f && sees) {
                 float before = m->atk;
                 m->atk += dt; wx = wz = 0;
                 if (before == 0) snd_at(SN_FUSE, m->e.x, m->e.y + 0.5f, m->e.z, 0.9f, 0.7f);
@@ -6232,28 +6336,33 @@ static void update_mobs(float dt) {
                     explode((int)floorf(m->e.x), (int)floorf(m->e.y + 0.5f), (int)floorf(m->e.z), 3, 0);
                     continue;
                 }
-            } else m->atk = 0;
-        } else if (angry) { /* zombi */
-            sp = 2.6f;
-            if (d < 28) { wx = dx / d; wz = dz / d; }
-            m->atk -= dt;
-            if (d < 1.1f && fabsf(pl.y - m->e.y) < 1.6f && m->atk <= 0) {
-                m->atk = 1; hurt(3);
-                pl.vx += dx / d * 6; pl.vz += dz / d * 6; pl.vy = 4;
-            }
-        } else { /* barisci dolasma; vurulan hayvan kacar */
-            m->atk = 0;
-            m->timer -= dt;
-            if (m->timer <= 0) {
-                m->timer = 2 + rndf() * 4;
-                if (rndf() < 0.6f) { float a = rndf() * 2 * PI; m->dx = cosf(a); m->dz = sinf(a); } else m->dx = m->dz = 0;
-            }
-            wx = m->dx; wz = m->dz;
-            if (m->panic > 0 && !mob_hostile(m->type)) { wx = -dx / d; wz = -dz / d; sp = 2.8f; }
+            } else m->atk = fmaxf(0, m->atk - dt * 1.5f);
+        } else if (angry) { /* zombi: once kolunu kaldirir (kacma firsati), sonra vurur */
+            if (chasing) sp = 2.6f;
+            int reach = d < 1.5f && fabsf(pl.y - m->e.y) < 1.6f && sees;
+            if (m->atk > 0) m->atk -= dt;
+            if (m->stun > 0) m->windup = 0;
+            else if (m->windup > 0) {
+                m->windup += dt; sp = 0.8f;
+                if (m->windup >= 0.45f) {
+                    m->windup = 0; m->atk = 0.9f;
+                    if (reach) { hurt(3); pl.vx += dx / d * 6; pl.vz += dz / d * 6; pl.vy = 4; }
+                }
+            } else if (reach && m->atk <= 0) m->windup = 0.001f;
+            if (d < 0.9f) wx = wz = 0; /* oyuncunun icine girmez */
         }
         if (m->type == MOB_ZOMBIE && dayf > 0.6f && lit((int)m->e.x, (int)m->e.y + 1, (int)m->e.z)) { m->hp -= dt * 2; m->hurt = 0.1f; if (m->hp <= 0) m->alive = 0; }
-        if (wx || wz) m->yaw = atan2f(-wx, -wz);
-        float kk = clampf(8 * dt, 0, 1);
+        if (m->e.ground) mob_steer(m, i, &wx, &wz, chasing);
+        float fwx = wx, fwz = wz;
+        if (m->windup > 0) { fwx = dx / d; fwz = dz / d; }
+        if (fwx || fwz) m->yaw += clampf(wrapa_m(atan2f(-fwx, -fwz) - m->yaw), -9.0f * dt, 9.0f * dt); /* yumusak donus */
+        for (int j = 0; j < MAXMOB; j++) { /* ust uste binmesinler */
+            if (j == i || !mobs[j].alive) continue;
+            float ox = m->e.x - mobs[j].e.x, oz = m->e.z - mobs[j].e.z, o = ox * ox + oz * oz;
+            if (o < 0.64f && o > 0.0001f) { o = sqrtf(o); wx += ox / o * (0.8f - o); wz += oz / o * (0.8f - o); }
+        }
+        float kk = clampf((m->stun > 0 ? 1.5f : 8.0f) * dt, 0, 1); /* sersemken geri tepme korunur */
+        if (m->stun > 0) wx = wz = 0;
         m->e.vx += (wx * sp - m->e.vx) * kk;
         m->e.vz += (wz * sp - m->e.vz) * kk;
         int inw = in_water(m->e.x, m->e.y + 0.2f, m->e.z);
@@ -7785,8 +7894,11 @@ static void draw_mobs(void) {
             part(m, -0.10f, 1.68f, 0.26f, 0.05f, 0.035f, 0.01f, 200, 30, 20);
             part(m, 0.10f, 1.68f, 0.26f, 0.05f, 0.035f, 0.01f, 200, 30, 20);
             part(m, 0, 1.52f, 0.26f, 0.11f, 0.03f, 0.01f, 40, 50, 30);
-            part(m, -0.34f, 1.24f + sw * 0.04f, 0.28f, 0.09f, 0.09f, 0.34f, 96, 134, 74);
-            part(m, 0.34f, 1.24f - sw * 0.04f, 0.28f, 0.09f, 0.09f, 0.34f, 96, 134, 74);
+            float up = clampf(m->windup / 0.35f, 0, 1);                      /* saldiri hazirligi: kollar kalkar */
+            float hit = clampf((m->atk - 0.65f) / 0.25f, 0, 1);              /* vurus: kollar ileri savrulur */
+            float ay = up * 0.55f - hit * 0.35f, az = -up * 0.18f + hit * 0.28f;
+            part(m, -0.34f, 1.24f + sw * 0.04f + ay, 0.28f + az, 0.09f, 0.09f, 0.34f, 96, 134, 74);
+            part(m, 0.34f, 1.24f - sw * 0.04f + ay, 0.28f + az, 0.09f, 0.09f, 0.34f, 96, 134, 74);
         } else draw_pig(m, sw);
     }
 }
@@ -8487,6 +8599,40 @@ static void tquad(float cx, float cy, float w, float h, float ang, int tile, u32
 }
 
 /* birinci sahis el: blok ve bos kol 3 boyutlu, alet ve esyalar kalinlik verilmis sprite */
+/* kilic pozu: {x kaymasi, y kaymasi, aci}; durus -> hazirlik -> savurma -> durus */
+static void sword_pose(float *ox, float *oy, float *ang) {
+    static const float W[3][3] = {{30, -30, 0.55f}, {-150, -5, -1.55f}, {-45, -85, 0.65f}};
+    static const float E[3][3] = {{-165, 15, -1.65f}, {35, -40, 0.60f}, {-115, 45, -2.05f}};
+    static const float TW[3] = {0.25f, 0.28f, 0.50f}, TE[3] = {0.65f, 0.65f, 0.76f};
+    const float rest[3] = {0, 0, -0.12f};
+    const float *a, *b; float k, t = cmb_t;
+    int s = cmb_step;
+    if (t < TW[s]) { a = rest; b = W[s]; k = sm(t / TW[s]); }
+    else if (t < TE[s]) { a = W[s]; b = E[s]; k = (t - TW[s]) / (TE[s] - TW[s]); k *= k; }
+    else { a = E[s]; b = rest; k = sm(clampf((t - TE[s]) / (1 - TE[s]), 0, 1)); }
+    *ox = lerp(a[0], b[0], k); *oy = lerp(a[1], b[1], k); *ang = lerp(a[2], b[2], k);
+}
+static void draw_slash(void) { /* savurma izi ve kombo gostergesi */
+    if (tool_kind(inv[hot].id) != 3) return;
+    for (int i = 0; i < 3; i++) {
+        int on = i < cmb_step + (cmb_t >= 0 ? 1 : 0) && (cmb_t >= 0 || cmb_win > 0);
+        rect(SCR_W / 2 - 17 + i * 12, SCR_H / 2 + 14, 9, 3, on ? (i == 2 ? RGBA(255, 120, 40, 255) : RGBA(255, 255, 255, 230)) : RGBA(0, 0, 0, 110));
+    }
+    if (cmb_t < 0) return;
+    float q = (cmb_t - (CMB_IMP[cmb_step] - 0.15f)) / 0.38f;
+    if (q < 0 || q > 1) return;
+    static const short P[3][6] = {{350, 60, 260, 100, 120, 200}, {120, 150, 240, 90, 370, 80}, {250, 20, 290, 100, 230, 220}};
+    const short *p = P[cmb_step];
+    int heavy = cmb_step == 2;
+    for (int i = 0; i < 28; i++) {
+        float u = i / 27.0f;
+        if (u > q * 1.6f || u < q * 1.6f - 0.7f) continue;
+        float v = 1 - u;
+        int x = (int)(v * v * p[0] + 2 * v * u * p[2] + u * u * p[4]), y = (int)(v * v * p[1] + 2 * v * u * p[3] + u * u * p[5]);
+        int w = 2 + (int)(sinf(u * PI) * (heavy ? 14 : 7));
+        rect(x - w / 2, y - w / 2, w, w, heavy ? RGBA(255, 150, 50, (int)(200 * (1 - q))) : RGBA(235, 245, 255, (int)(190 * (1 - q))));
+    }
+}
 static void draw_hand(void) {
     float sw = sinf(swingP * PI), eq = equipT * equipT, bs = clampf(handSpd / 5.0f, 0, 1);
     float bx = sinf(bobT) * bs, by = fabsf(cosf(bobT)) * bs;
@@ -8525,6 +8671,11 @@ static void draw_hand(void) {
         int tile = flat_tile(hid);
         float px = SCR_W - 128 + bx * 4 - sw * 54 - eat * 90, py = SCR_H - 30 + by * 4 + eq * 90 - sw * 8 + eat * sinf(gt * 22) * 6;
         float ang = -0.12f - sw * 1.1f - eat * 0.5f, cs = cosf(ang), sn = sinf(ang);
+        if (cmb_t >= 0 && tool_kind(hid) == 3) {
+            float ox, oy; sword_pose(&ox, &oy, &ang);
+            px = SCR_W - 128 + bx * 4 + ox; py = SCR_H - 30 + by * 4 + eq * 90 + oy;
+            cs = cosf(ang); sn = sinf(ang);
+        }
         for (int k = 4; k >= 0; k--) { /* arkadaki koyu katmanlar kalinlik hissi verir */
             float ox = 40 + k * 1.6f, oy = -42 - k * 0.6f;
             u32 c = k ? RGBA(110, 110, 110, 255) : 0xFFFFFFFF;
@@ -8572,6 +8723,7 @@ static void draw_hud(float fps) {
     if (state == ST_PLAY && hint) ctext(SCR_W / 2, SCR_H / 2 + 30, 2, 0xFFFFFFFF, hint);
     if (state == ST_PLAY && mobTag) ctext(SCR_W / 2, SCR_H / 2 - 34, 2, 0xFF5555FF, mobTag);
     if (state == ST_PLAY) {
+        draw_slash();
         rect(SCR_W / 2 - 6, SCR_H / 2 - 1, 12, 2, RGBA(255, 255, 255, 200));
         rect(SCR_W / 2 - 1, SCR_H / 2 - 6, 2, 5, RGBA(255, 255, 255, 200));
         rect(SCR_W / 2 - 1, SCR_H / 2 + 1, 2, 5, RGBA(255, 255, 255, 200));
