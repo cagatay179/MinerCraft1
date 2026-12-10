@@ -1594,6 +1594,7 @@ enum { AIR, GRASS, DIRT, STONE, COBBLE, SAND, GRAVEL, LOG, LEAVES, PLANKS, WATER
        STAIRV, STAIRV_LAST = STAIRV + 5, /* merdiven yon 1..3 (tahta: +0..2, tas: +3..5); yon = arka / yuksek taraf: 0 +x, 1 -x, 2 +z, 3 -z */
        FBOOK, /* SAC UZATMA KITABI: Kurucu Baba'yi uyandirir (esya) */
        LAVA, SPAWNER, /* LAV: akmayan, yakan sivi; SPAWNER: yeralti odalarindaki canavar kafesi */
+       KHAIR, /* KURUCU BABA SACI: yerden toplanir */
        NB }; /* ZPORTAL: Zigher portal blogu, KEYCORE: anahtar cekirdegi (esya), EARTHCORE: dunya cekirdegi (Kara Seytan odulu) */
 #define TOOL(k,t) (TOOL0 + (k) * 4 + (t))
 #define C1(r,g,b) {r,g,b,r,g,b,r,g,b}
@@ -1681,7 +1682,7 @@ static const struct { const char *n; u8 c[9]; float h; } BI[NB] = {
     [CARROTI] = {"HAVUC", C1(240,130,30), 0}, [BUCKET] = {"KOVA", C1(190,192,200), 0},
     [WBUCKET] = {"SU KOVASI", C1(70,120,230), 0},
     [ZPORTAL] = {"ZIGHER PORTALI", C1(150,60,230), -1}, [KEYCORE] = {"ANAHTAR CEKIRDEGI", C1(110,230,230), 0},
-    [EARTHCORE] = {"DUNYA CEKIRDEGI", C1(255,150,40), 0}, [FBOOK] = {"SAC UZATMA KITABI", C1(130,70,170), 0},
+    [EARTHCORE] = {"DUNYA CEKIRDEGI", C1(255,150,40), 0}, [KHAIR] = {"KURUCU SACI", C1(236,236,240), 0}, [FBOOK] = {"SAC UZATMA KITABI", C1(130,70,170), 0},
     [STAIRW] = {"TAHTA MERDIVEN", C1(170,135,80), 1.2f},
     [STAIRC] = {"TAS MERDIVEN", C1(110,110,110), 2.0f},
     [STAIRV ... STAIRV_LAST] = {"MERDIVEN", C1(140,125,95), 1.5f},
@@ -1704,7 +1705,7 @@ static u8 gb(int x, int y, int z) {
     if (!inb(x, y, z)) return BEDROCK;
     return world[IDX(x, y, z)];
 }
-static int is_item(u8 b) { return (b >= PORK && b <= TOOL_LAST) || b == SHEARS || (b >= HOE && b <= WBUCKET) || b == KEYCORE || b == EARTHCORE || b == FBOOK; }
+static int is_item(u8 b) { return (b >= PORK && b <= TOOL_LAST) || b == SHEARS || (b >= HOE && b <= WBUCKET) || b == KEYCORE || b == EARTHCORE || b == FBOOK || b == KHAIR; }
 /* blok mu (dunyaya konabilir) yoksa esya mi */
 static int is_block(u8 b) { return b != AIR && b < NB && !is_item(b); }
 static int is_bed(u8 b) { return b >= BED && b <= BED_LAST; }
@@ -1836,6 +1837,7 @@ static int item_tile(u8 id) {
     case KEYCORE: return T_KEYCORE;
     case EARTHCORE: return T_EARTHCORE;
     case FBOOK: return T_FBOOK;
+    case KHAIR: return T_WOOL;
     }
     return T_TOOL + (id - TOOL0);
 }
@@ -2611,6 +2613,7 @@ typedef struct {
     FPil pil[4]; FDeb deb[26];
 } FBoss;
 static FBoss fbs;
+static int ex_scanned, ws_on, plk_on, plk_x, plk_y, plk_z; static float ws_t, plk_beacon; /* beyaz heykel ve lunapark */
 static int fb_ok, fb_have; static float fb_scanT, fb_chkT; /* fb_have: kaide bulundu (heykel var) */
 static int founder_target(int hit, int x, int y, int z, float dist, float *out);
 static void founder_hit(float dmg);
@@ -4091,7 +4094,7 @@ static void reset_entities(void) {
     memset(fires, 0, sizeof(fires)); memset(ptnts, 0, sizeof(ptnts)); memset(parts, 0, sizeof(parts));
     memset(fallers, 0, sizeof(fallers));
     brk_p = 0; brk_x = -1; eatT = 0; invHeld = -1; open_ch = -1;
-    memset(&fbs, 0, sizeof(fbs)); fb_on = fb_near = fb_have = 0; /* Kurucu Baba: yeni dunya / yukleme */
+    memset(&fbs, 0, sizeof(fbs)); fb_on = fb_near = fb_have = 0; ex_scanned = ws_on = plk_on = 0; plk_beacon = 0; /* Kurucu Baba: yeni dunya / yukleme */
 }
 static void set_fire(int x, int y, int z) {
     for (int i = 0; i < MAXFIRE; i++) if (!fires[i].on) {
@@ -9638,8 +9641,8 @@ static const char *const FV_MAP[FV_H] = {
     ".FFKKFFFFFFFFFFF.",
     ".FKKKKFFFFFFFFFF.",
     ".FKKKKKFFFFKKFFF.",
-    ".FKLLLKKFFKKLLFF.",
-    ".FLKKKLKFFKLKKLF.",
+    ".FKKKKKKFFKKKKFF.",
+    ".FKKKKKKFFKKKKKF.",
     ".FKKKKKKKFKKKKKF.",
     ".FKKKKKKKNKKKKKF.",
     ".FKKKKKKKNKKKKKF.",
@@ -9649,8 +9652,8 @@ static const char *const FV_MAP[FV_H] = {
     ".FKKKKKKKNKKKKKF.",
     ".FKKKKKKNNNKKKKF.",
     ".FKKKKKKKKKKKKFF.",
-    ".FFKKKLLLLLKKKFF.",
-    "..FKKKKLLLKKKKF..",
+    ".FFKKKKKKKKKKKFF.",
+    "..FKKKKKKKKKKKF..",
     "..FKKKKKKKKKKKF..",
     "....KKKKKKKKK....",
     "....KKKKKKKKK....",
@@ -9729,7 +9732,8 @@ static void fm_build(void) {
     }
 }
 /* modeli cizer. hair: levha/teller gorunsun; lc: cizgi rengi; sink >= 0: parcalanma suresi */
-static void fm_draw(float ox, float oy, float oz, int hair, const u8 *lc, float sink) {
+static int fm_white;
+static void fm_draw(float ox, float oy, float oz, int hair, float sink) {
     const float L[3] = {0.35f, 0.75f, -0.55f};
     for (int i = 0; i < fm_n; i++) {
         const FFace *f = &fm[i];
@@ -9744,7 +9748,11 @@ static void fm_draw(float ox, float oy, float oz, int hair, const u8 *lc, float 
         float dot = f->n[0] * L[0] + f->n[1] * L[1] + f->n[2] * L[2];
         float sh = (f->kind == FK_HAIR || f->kind == FK_FRINGE) ? 0.8f + 0.25f * dot : (f->kind == FK_BASE ? 0.75f + 0.3f * dot : 0.6f + 0.95f * fmaxf(0, dot));
         u8 col[3] = {f->col[0], f->col[1], f->col[2]};
-        if (f->kind == FK_LINE) { col[0] = lc[0]; col[1] = lc[1]; col[2] = lc[2]; sh = 1.0f; }
+        if (f->kind == FK_LINE) sh = 1.0f; /* burun: sabit gri, sinirlenince renk degismez */
+        if (fm_white) { /* gokten inen beyaz heykel */
+            int w = f->kind == FK_LINE ? 175 : (f->kind == FK_BASE ? 205 : (f->kind == FK_BODY ? 226 : 250));
+            col[0] = col[1] = (u8)w; col[2] = (u8)(w > 250 ? 255 : w + 5); sh = 0.8f + 0.2f * fmaxf(0, dot);
+        }
         u32 cc = mk(col, sh, 255);
         V3 *v = vbuf(12);
         static const int T[12] = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2}; /* cift tarafli: sargi yonu fark etmez */
@@ -9830,7 +9838,7 @@ static void founder_hit(float dmg) {
             d->vx = cosf(a) * sp; d->vz = sinf(a) * sp; d->vy = 2.0f + rndf() * 6.0f;
             d->hx = d->hz = big ? 0.45f + rndf() * 0.3f : 0.14f + rndf() * 0.1f;
             d->hy = big ? 0.5f + rndf() * 0.4f : 0.4f + rndf() * 0.7f;
-            d->life = 60;
+            d->life = 600;
         }
         snd(SN_ROAR, 1.0f, 0.55f); snd(SN_RUMBLE, 1.0f, 0.7f);
         say("KURUCU BABA'NIN SACI KIRILDI!");
@@ -9864,6 +9872,8 @@ static void fb_pick(float d) {
     }
     snd_at(SN_CHARGE, fb_hx(), fb_gy() + 9.0f, fb_hz(), 1.0f, a == 1 ? 0.9f : 0.6f);
 }
+static void fb_reward(void);
+static void fb_extra_update(float dt);
 static void founder_update(float dt) {
     if (fbs.hurt > 0) fbs.hurt -= dt;
     fbs.shk = fmaxf(0, fbs.shk - dt * 1.3f);
@@ -9872,26 +9882,14 @@ static void founder_update(float dt) {
         if (fbs.state == FS_FIGHT) { fbs.hp = FB_HP; fbs.atk = 0; memset(fbs.pil, 0, sizeof(fbs.pil)); }
         return;
     }
-    if (!fb_have) { fbs.shake = 0; fbs.req = 0; return; }
+    fb_extra_update(dt);
+    if (!fb_have) { if (!ws_on) fbs.shake = 0; fbs.req = 0; return; }
     founder_push();
     if (fbs.req) { fbs.req = 0; if (fbs.state == FS_IDLE) fb_begin(); }
-    if (fbs.state == FS_IDLE || fbs.state == FS_DONE) { fbs.shake = 0; return; }
+    if (fbs.state == FS_IDLE || fbs.state == FS_DONE) { if (!ws_on) fbs.shake = 0; return; }
     float hx = fb_hx(), hz = fb_hz(), gy = fb_gy();
     float pdx = pl.x - hx, pdz = pl.z - hz, pd = sqrtf(pdx * pdx + pdz * pdz) + 0.001f;
     fbs.shake = fbs.shk * clampf(1.0f - pd / 34.0f, 0, 1);
-    /* kirilan sac parcalari */
-    for (int i = 0; i < 26; i++) {
-        FDeb *d = &fbs.deb[i];
-        if (!d->on) continue;
-        d->vy -= 22.0f * dt; d->x += d->vx * dt; d->y += d->vy * dt; d->z += d->vz * dt;
-        if (d->y - d->hy < gy) {
-            d->y = gy + d->hy;
-            if (d->vy < -1.5f) d->vy = -d->vy * 0.25f; else d->vy = 0;
-            d->vx *= 0.82f; d->vz *= 0.82f;
-        }
-        d->life -= dt;
-        if (d->life <= 0) d->on = 0;
-    }
     switch (fbs.state) {
     case FS_WAKE:
         fbs.t += dt;
@@ -9965,33 +9963,26 @@ static void founder_update(float dt) {
             spawn_particles(fbs.cx - 3 + (int)(rnd() % 7), fbs.g + 1, fbs.cz - 3 + (int)(rnd() % 7), (rnd() & 1) ? STONE : DARKROCK);
             snd_at(SN_STONE, hx, gy + 2.0f, hz, 0.8f, 0.6f + rndf() * 0.3f);
         }
-        for (int i = 0; i < 26; i++) if (fbs.deb[i].on) fbs.deb[i].life -= dt * 4.0f; /* sac parcalari da erir */
         if (fbs.t >= 4.2f) { /* hepsi yerin altina indi: kitap kaidesi de gider */
             sb_bg = 1; sb(fb_x, fb_y, fb_z, AIR); sb_bg = 0;
             fbs.state = FS_DONE; fb_have = 0; fb_on = 0;
-            memset(fbs.deb, 0, sizeof(fbs.deb));
-            say("KURUCU BABA YOK OLDU");
+            fb_reward();
         }
         break;
     default: break;
     }
 }
 /* heykel (kod modeli) + canli sac, kamci, sutunlar, kirik parcalar */
-static void draw_founder(void) {
+static void draw_founder_boss(void) {
     if (cur_dim != 1 || !reborn || !fb_have || fbs.state == FS_DONE) return;
     float hx = fb_hx(), hz = fb_hz(), gy = fb_gy();
     if (!in_view(hx, gy + 9.0f, hz, 15.0f)) return;
     if (!fm_built) fm_build();
     baton = 1;
-    /* cizgi (kas / cene) rengi: uyku gri, uyanirken parlar, savasta kor kirmizi */
-    u8 lc[3] = {92, 92, 102};
-    if (fbs.state == FS_WAKE) { float e = clampf(fbs.t / 4.0f, 0, 1); lc[0] = (u8)lerp(92, 255, e); lc[1] = (u8)lerp(92, 225, e); lc[2] = (u8)lerp(102, 120, e); }
-    else if (fbs.state == FS_FIGHT) { float pu = 0.75f + 0.25f * sinf(gt * 8); lc[0] = (u8)(255 * pu); lc[1] = (u8)((fbs.phase2 ? 220 : 70) * pu); lc[2] = (u8)((fbs.phase2 ? 220 : 40) * pu); }
-    else if (fbs.state == FS_DYING || fbs.state == FS_SINK) { lc[0] = 120; lc[1] = 120; lc[2] = 132; }
     int alive = fbs.state == FS_WAKE || fbs.state == FS_FIGHT;
     float sx = 0, sz = 0;
     if (fbs.shk > 0.05f) { sx = sinf(gt * 70) * 0.04f * fbs.shk; sz = sinf(gt * 63 + 1) * 0.04f * fbs.shk; }
-    fm_draw(hx + sx, gy, hz + sz, fbs.state == FS_IDLE, lc, fbs.state == FS_SINK ? fbs.t : -1.0f);
+    fm_draw(hx + sx, gy, hz + sz, fbs.state == FS_IDLE, fbs.state == FS_SINK ? fbs.t : -1.0f);
     int hr = fbs.hurt > 0 ? 70 : 0;
     if (alive) { /* canli sac: levha + uzayan teller */
         float base = gy + 13.1f;
@@ -10013,38 +10004,214 @@ static void draw_founder(void) {
                 box(px, py, pz, sz2, sz2, sz2, 0, c, c - hr / 2, c + 4 - hr / 2);
             }
         }
-        if (fbs.state == FS_FIGHT && fbs.atk == 2) { /* sac kamcisi */
-            int warn = fbs.at < 0.9f;
-            for (int i = 0; i < 12; i++) {
-                float r = 3.6f + i * 0.62f, c = cosf(fbs.wa), s = sinf(fbs.wa), sz2 = 0.42f - i * 0.018f;
-                box(hx + c * r, gy + 0.45f + sinf(gt * 9 + i) * 0.06f, hz + s * r, sz2, sz2 * 0.9f, sz2, 0, warn ? 240 : 232, warn ? 160 : 232, warn ? 160 : 238);
-            }
-        }
     }
-    /* sac sutunlari */
+    /* saldiri efektleri: orgulu sac, donen hedef halkasi, sok dalgasi, kamci */
     for (int i = 0; i < 4; i++) {
         FPil *p = &fbs.pil[i];
         if (!p->on) continue;
-        if (p->stage == 0) { /* hedef halkasi */
-            float pulse = 0.5f + 0.5f * sinf(gt * 14);
-            box(p->tx, gy + 0.03f, p->tz, 1.7f, 0.03f, 1.7f, 0, (int)(190 + 60 * pulse), 70, 70);
-        } else if (p->stage == 1) {
-            box(p->tx, gy + 0.03f, p->tz, 1.7f, 0.03f, 1.7f, 0, 230, 60, 60);
-            box(p->x, p->y, p->z, 0.5f, 2.4f, 0.5f, 0, 232, 232, 238);
-        } else {
-            float rise = clampf(p->t / 0.15f, 0, 1), fall = p->t > 1.1f ? clampf(1.0f - (p->t - 1.1f) / 0.3f, 0, 1) : 1.0f, h = 2.6f * rise * fall;
-            box(p->tx, gy + h, p->tz, 0.62f, h, 0.62f, 0, 228, 228, 234);
-            box(p->tx, gy + h * 2.0f, p->tz, 0.85f, 0.35f * rise, 0.85f, 0, 205, 205, 212);
+        if (p->stage == 1) { /* ucan sac burgusu: arkasinda incelen kuyruk */
+            for (int j = 0; j < 9; j++) {
+                float u = clampf(p->t / 0.85f - j * 0.035f, 0, 1), sz = 0.42f - j * 0.035f;
+                float x = lerp(p->sx, p->tx, u), z = lerp(p->sz, p->tz, u), y = lerp(p->sy, gy + 2.0f, u) + sinf(u * PI) * 3.0f;
+                for (int k = 0; k < 3; k++) {
+                    float a = gt * 14 - j * 0.6f + k * 2.094f, rr = 0.55f - j * 0.04f;
+                    box(x + cosf(a) * rr, y + sinf(a * 0.7f) * 0.2f, z + sinf(a) * rr, sz, sz, sz, a, 246 - j * 6, 246 - j * 6, 252 - j * 4);
+                }
+            }
+        } else if (p->stage == 2) { /* yerden fiskiran burgulu sutun */
+            float rise = clampf(p->t / 0.15f, 0, 1), fall = p->t > 1.1f ? clampf(1.0f - (p->t - 1.1f) / 0.3f, 0, 1) : 1.0f, h = 5.6f * rise * fall;
+            for (int k = 0; k < 5; k++)
+                for (int j = 0; j < 7; j++) {
+                    float v = j / 6.0f, a = k * 1.2566f + v * 3.4f + gt * 3, rr = 0.75f * (1.0f - v * 0.7f), sz = 0.34f * (1.0f - v * 0.65f);
+                    int c = (k & 1) ? 248 : 218;
+                    box(p->tx + cosf(a) * rr, gy + v * h + 0.2f, p->tz + sinf(a) * rr, sz, h / 13.0f + 0.05f, sz, -a, c, c, c + 6);
+                }
         }
     }
-    /* kirilan sac parcalari */
-    for (int i = 0; i < 26; i++) {
+    bat_flush(); /* yari saydam katman */
+    sceGuEnable(GU_BLEND); sceGuDepthMask(GU_TRUE);
+    for (int i = 0; i < 4; i++) {
+        FPil *p = &fbs.pil[i];
+        if (!p->on) continue;
+        if (p->stage < 2) { /* uyari: dis halka sabit, ic halka daralir */
+            for (int k = 0; k < 16; k++) {
+                float a = k * (PI / 8) + gt * 2;
+                box_alpha = 210;
+                box(p->tx + cosf(a) * 1.8f, gy + 0.08f, p->tz + sinf(a) * 1.8f, 0.2f, 0.05f, 0.09f, PI / 2 - a, 255, 80, 60);
+                float r2 = 1.7f - fmodf(gt * 1.8f, 1.5f);
+                box_alpha = 150;
+                box(p->tx + cosf(a) * r2, gy + 0.06f, p->tz + sinf(a) * r2, 0.12f, 0.03f, 0.06f, PI / 2 - a, 255, 190, 120);
+            }
+        } else if (p->t < 0.5f) { /* carpma: sok dalgasi + toz */
+            float q = p->t / 0.5f, R = 0.6f + q * 3.0f;
+            box_alpha = (int)(200 * (1 - q));
+            for (int k = 0; k < 20; k++) {
+                float a = k * (PI / 10);
+                box(p->tx + cosf(a) * R, gy + 0.2f, p->tz + sinf(a) * R, 0.35f, 0.2f * (1 - q) + 0.04f, 0.1f, PI / 2 - a, 255, 245, 225);
+                if (!(k & 1)) box(p->tx + cosf(a) * R * 0.7f, gy + 0.3f + q * 1.2f, p->tz + sinf(a) * R * 0.7f, 0.2f, 0.2f, 0.2f, a, 165, 155, 140);
+            }
+        }
+    }
+    if (fbs.state == FS_FIGHT && fbs.atk == 2) { /* sac kamcisi: 3 telli orgu + hareket izi */
+        int warn = fbs.at < 0.9f;
+        for (int g = warn ? 0 : 3; g >= 0; g--) {
+            float wa = fbs.wa - fbs.wdir * g * 0.11f, c = cosf(wa), sn_ = sinf(wa);
+            box_alpha = g ? 90 - g * 22 : (warn ? 130 + (int)(90 * sinf(gt * 16)) : 255);
+            for (int j = 0; j < (g ? 12 : 22); j++) {
+                float v = j / (g ? 11.0f : 21.0f), r = 3.4f + v * 7.4f, sz = 0.3f * (1.0f - v * 0.6f);
+                for (int k = 0; k < (g ? 1 : 3); k++) {
+                    float a = j * 0.7f - gt * 10 + k * 2.094f, off = g ? 0 : cosf(a) * sz;
+                    int col = (k == 1) ? 214 : 244;
+                    box(hx + c * r - sn_ * off, gy + 0.55f + (g ? 0 : sinf(a) * sz), hz + sn_ * r + c * off, sz * 0.85f, sz * 0.85f, sz * 0.85f, -wa, col, warn ? 130 : col, warn ? 130 : col + 6);
+                }
+            }
+        }
+    }
+    box_alpha = 255;
+    bat_flush(); sceGuDepthMask(GU_FALSE); sceGuDisable(GU_BLEND);
+    bat_flush(); baton = 0;
+}
+/* ---- zafer: gokten beyaz heykel + POLPORANEFLAND lunaparki. Isaret bloklari (yerin altinda) kayitla saklanir ---- */
+#define PK_W 60
+#define PK_D 36
+static void plk_set(int x, int y, int z, u8 b) { if (y > 1 && y < WY - 1 && gb(x, y, z) != b) sb(x, y, z, b); }
+static void park_build(void) {
+    int bx = 4, bz = 4, best = 1 << 30, bh = SEA + 2;
+    for (int z0 = 2; z0 + PK_D + 2 < WZ; z0 += 6)
+        for (int x0 = 2; x0 + PK_W + 2 < WX; x0 += 6) { /* en bos yer: yapi yok, arena ve dogus noktasi disinda */
+            int sc = 0, sum = 0, n = 0;
+            float nx = clampf(fbs.cx, x0, x0 + PK_W) - fbs.cx, nz = clampf(fbs.cz, z0, z0 + PK_D) - fbs.cz;
+            if (nx * nx + nz * nz < 23 * 23) sc += 1000000;
+            if (wspawnx > x0 - 4 && wspawnx < x0 + PK_W + 4 && wspawnz > z0 - 4 && wspawnz < z0 + PK_D + 4) sc += 100000;
+            for (int z = z0; z < z0 + PK_D; z += 3)
+                for (int x = x0; x < x0 + PK_W; x += 3) {
+                    int y = topy[x + WX * z];
+                    while (y > 1 && (gb(x, y, z) == LEAVES || gb(x, y, z) == LOG)) y--;
+                    u8 b = gb(x, y, z);
+                    if (!(b == GRASS || b == DIRT || b == STONE || b == SAND || b == GRAVEL || b == SNOW || b == SANDSTONE || is_water(b))) sc += 60;
+                    int d = y - (SEA + 2); sc += d < 0 ? -d : d; sum += y; n++;
+                }
+            if (sc < best) { best = sc; bx = x0; bz = z0; bh = sum / n; }
+        }
+    int h = bh < SEA + 1 ? SEA + 1 : (bh > WY - 26 ? WY - 26 : bh);
+    for (int z = 0; z < PK_D; z++)
+        for (int x = 0; x < PK_W; x++) {
+            int wx = bx + x, wz = bz + z, edge = !x || !z || x == PK_W - 1 || z == PK_D - 1;
+            for (int y = h + 1; y <= h + 24; y++) plk_set(wx, y, wz, AIR);
+            plk_set(wx, h, wz, (x >= 27 && x <= 32) || (z >= 21 && z <= 23) ? SANDSTONE : GRASS);
+            for (int y = h - 1; y > h - 12 && y > 1; y--) { u8 b = gb(wx, y, wz); if (b != AIR && !is_water(b)) break; plk_set(wx, y, wz, DIRT); }
+            if (edge && !(z == PK_D - 1 && x >= 26 && x <= 33)) plk_set(wx, h + 1, wz, ((x + z) & 1) ? BRICK : SNOW);
+        }
+    static const int TN[3][2] = {{10, 27}, {30, 8}, {49, 27}};
+    for (int t = 0; t < 3; t++) { /* cizgili cadirlar */
+        for (int dz = -3; dz <= 3; dz++)
+            for (int dx = -3; dx <= 3; dx++) {
+                int r = abs(dx) > abs(dz) ? abs(dx) : abs(dz), wx = bx + TN[t][0] + dx, wz = bz + TN[t][1] + dz;
+                if (r == 3 && abs(dx) == 3 && abs(dz) == 3) for (int y = 1; y <= 3; y++) plk_set(wx, h + y, wz, PLANKS);
+                plk_set(wx, h + 4 + (3 - r), wz, ((dx + 3) & 1) ? BRICK : SNOW);
+            }
+        plk_set(bx + TN[t][0], h + 8, bz + TN[t][1], GLOW);
+    }
+    for (int x = 5; x < PK_W; x += 10) { /* fenerler */
+        for (int y = 1; y <= 3; y++) plk_set(bx + x, h + y, bz + 20, SBRICK);
+        plk_set(bx + x, h + 4, bz + 20, GLOW);
+    }
+    /* tabela: guney girisinde, guneyden bakinca soldan saga okunur (3x5 harfler) */
+    static const char *const FONT[9] = {"111101111100100", "111101101101111", "100100100100111", "111101111110101", "111101111101101",
+                                        "101111111101101", "111100111100111", "111100111100100", "110101101101110"};
+    static const int WORD[14] = {0, 1, 2, 0, 1, 3, 4, 5, 6, 7, 2, 4, 5, 8}; /* POLPORANEFLAND */
+    int tz = bz + PK_D - 2;
+    for (int x = 1; x <= 58; x++)
+        for (int y = 7; y <= 13; y++) plk_set(bx + x, h + y, tz, (y == 7 || y == 13) ? GOLDB : OBSID);
+    for (int y = 1; y < 7; y++) { plk_set(bx + 1, h + y, tz, BRICK); plk_set(bx + 2, h + y, tz, BRICK); plk_set(bx + 57, h + y, tz, BRICK); plk_set(bx + 58, h + y, tz, BRICK); }
+    for (int i = 0; i < 14; i++)
+        for (int k = 0; k < 15; k++)
+            if (FONT[WORD[i]][k] == '1') plk_set(bx + 2 + i * 4 + k % 3, h + 12 - k / 3, tz + 1, GLOW);
+    plk_set(bx, h - 1, bz, GOLDB); plk_set(bx, h - 2, bz, GLOW); plk_set(bx, h - 3, bz, GOLDB); /* isaret */
+    plk_on = 1; plk_x = bx; plk_y = h; plk_z = bz; plk_beacon = 120.0f;
+}
+static void fb_reward(void) {
+    plk_set(fbs.cx, fbs.g - 1, fbs.cz, GOLDB); plk_set(fbs.cx, fbs.g - 2, fbs.cz, GOLDB); plk_set(fbs.cx, fbs.g - 3, fbs.cz, GLOW);
+    ws_on = 1; ws_t = 0; ex_scanned = 1;
+    park_build();
+    snd(SN_RUMBLE, 1.0f, 1.2f);
+}
+static void fb_extra_update(float dt) {
+    if (!ex_scanned) { /* kayit yuklendi: isaretleri bul */
+        ex_scanned = 1;
+        for (int z = 0; z < WZ; z++)
+            for (int x = 0; x < WX; x++)
+                for (int y = 2; y < WY - 2; y++) {
+                    if (gb(x, y, z) != GOLDB) continue;
+                    if (gb(x, y - 1, z) == GOLDB && gb(x, y - 2, z) == GLOW) { fbs.cx = x; fbs.g = y + 1; fbs.cz = z; fbs.state = FS_DONE; ws_on = 1; ws_t = 99; }
+                    if (gb(x, y - 1, z) == GLOW && gb(x, y - 2, z) == GOLDB) { plk_on = 1; plk_x = x; plk_y = y + 1; plk_z = z; }
+                }
+    }
+    if (ws_on) {
+        float before = ws_t; ws_t += dt;
+        if (before < 7.0f && ws_t >= 7.0f) { snd(SN_BOOM, 1.0f, 0.5f); fbs.shk = 1.0f; }
+        if (ws_t >= 7.0f) founder_push();
+        fbs.shake = ws_t < 8.0f && ws_t >= 7.0f ? 1.0f : 0;
+    }
+    if (plk_beacon > 0) plk_beacon -= dt;
+    for (int i = 0; i < 26; i++) { /* dusen saclar: yerde kalir, yaklasinca toplanir */
         FDeb *d = &fbs.deb[i];
         if (!d->on) continue;
-        float k = d->life < 5.0f ? clampf(d->life / 5.0f, 0, 1) : 1.0f;
-        box(d->x, d->y, d->z, d->hx * k, d->hy * k, d->hz * k, d->x * 3.0f, 230, 230, 236);
+        float gy = fb_gy();
+        d->vy -= 22.0f * dt; d->x += d->vx * dt; d->y += d->vy * dt; d->z += d->vz * dt;
+        if (d->y - d->hy < gy) {
+            d->y = gy + d->hy;
+            d->vy = d->vy < -1.5f ? -d->vy * 0.25f : 0; d->vx *= 0.82f; d->vz *= 0.82f;
+            float ox = d->x - fb_hx(), oz = d->z - fb_hz();
+            if (fabsf(ox) < 4.0f && fabsf(oz) < 4.0f) { if (fabsf(ox) > fabsf(oz)) d->x = fb_hx() + (ox < 0 ? -4.3f : 4.3f); else d->z = fb_hz() + (oz < 0 ? -4.3f : 4.3f); }
+        }
+        float px = d->x - pl.x, pz = d->z - pl.z;
+        if (d->life < 598.0f && px * px + pz * pz < 3.0f && fabsf(d->y - pl.y) < 2.5f && add_item(KHAIR, i < 6 ? 4 : 1) == 0) { d->on = 0; snd(SN_CLOTH, 0.8f, 1.6f); }
+        d->life -= dt;
+        if (d->life <= 0) d->on = 0;
     }
-    bat_flush(); baton = 0;
+}
+static void draw_founder(void) {
+    draw_founder_boss();
+    if (cur_dim != 1 || !reborn) return;
+    baton = 1;
+    for (int i = 0; i < 26; i++) {
+        FDeb *d = &fbs.deb[i];
+        if (d->on) box(d->x, d->y, d->z, d->hx, d->hy * 0.6f, d->hz, i * 1.3f, 236, 236, 242);
+    }
+    if (ws_on && in_view(fb_hx(), fb_gy() + 9.0f, fb_hz(), 50.0f)) {
+        if (!fm_built) fm_build();
+        float q = 1.0f - clampf(ws_t / 7.0f, 0, 1);
+        fm_white = 1; fm_draw(fb_hx(), fb_gy() + 60.0f * q * q, fb_hz(), 1, -1.0f); fm_white = 0;
+    }
+    if (plk_on && in_view(plk_x + 30.0f, plk_y + 8.0f, plk_z + 18.0f, 40.0f)) {
+        float fx = plk_x + 14.0f, fy = plk_y + 12.5f, fz = plk_z + 11.0f; /* donme dolap */
+        for (int k = 0; k < 40; k++) { float a = k * (PI / 20) + gt * 0.35f; box(fx + cosf(a) * 9, fy + sinf(a) * 9, fz, 0.45f, 0.45f, 0.3f, 0, 220, 60, 70); }
+        for (int k = 0; k < 8; k++) {
+            float a = k * (PI / 4) + gt * 0.35f, c = cosf(a), sn_ = sinf(a);
+            for (int j = 1; j < 9; j++) box(fx + c * j, fy + sn_ * j, fz, 0.18f, 0.18f, 0.18f, 0, 235, 235, 240);
+            box(fx + c * 9, fy + sn_ * 9 - 1.1f, fz, 0.9f, 0.6f, 0.8f, 0, (k & 1) ? 250 : 70, (k & 2) ? 200 : 110, (k & 1) ? 60 : 230);
+        }
+        for (int s = -1; s <= 1; s += 2)
+            for (int j = 0; j < 12; j++) box(fx + s * (6.0f - j * 0.52f), plk_y + 1.5f + j, fz - 0.9f, 0.4f, 0.6f, 0.4f, 0, 130, 130, 145);
+        float cx = plk_x + 45.0f, cz = plk_z + 11.0f, by = plk_y + 1.0f; /* atlikarinca */
+        box(cx, by + 0.25f, cz, 5.2f, 0.25f, 5.2f, gt * 0.8f, 200, 150, 90);
+        box(cx, by + 3.0f, cz, 0.6f, 3.0f, 0.6f, gt * 0.8f, 250, 210, 80);
+        for (int j = 0; j < 4; j++) box(cx, by + 5.6f + j * 0.5f, cz, 5.4f - j * 1.4f, 0.25f, 5.4f - j * 1.4f, gt * 0.8f, 230, (j & 1) ? 235 : 60, (j & 1) ? 235 : 90);
+        for (int k = 0; k < 6; k++) {
+            float a = k * (PI / 3) + gt * 0.8f, x = cx + cosf(a) * 4, z = cz + sinf(a) * 4, y = by + 2.0f + sinf(gt * 3 + k * 2) * 0.6f;
+            box(x, by + 3.0f, z, 0.08f, 2.5f, 0.08f, 0, 240, 240, 240);
+            box(x, y, z, 0.3f, 0.45f, 0.8f, -a, (k & 1) ? 245 : 120, (k & 1) ? 245 : 80, (k & 1) ? 250 : 50);
+            box(x - sinf(a) * 0.8f, y + 0.6f, z + cosf(a) * 0.8f, 0.2f, 0.35f, 0.25f, -a, 225, 225, 230);
+        }
+    }
+    bat_flush();
+    if (plk_on && plk_beacon > 0) { /* yeni acilan parkin yerini gosteren isik sutunu */
+        sceGuEnable(GU_BLEND); sceGuDepthMask(GU_TRUE); box_alpha = 90;
+        box(plk_x + 30.0f, plk_y + 40.0f, plk_z + 18.0f, 1.2f, 30.0f, 1.2f, gt, 255, 220, 90);
+        box_alpha = 255; bat_flush(); sceGuDepthMask(GU_FALSE); sceGuDisable(GU_BLEND);
+    }
+    baton = 0;
 }
 static void draw_founder_hud(void) {
     if (cur_dim != 1 || !reborn || fbs.state != FS_FIGHT) return;
