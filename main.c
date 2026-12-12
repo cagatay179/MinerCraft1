@@ -13,7 +13,7 @@
  *   Analog ileri 2 kez  : kos (ileriyi birakinca durur)
  *   D-Pad Sol/Sag       : hotbar sec        D-Pad Yukari: kosu ac / kapat
  *   D-Pad Asagi         : comel (kenardan dusmez) / ucarken alcal
- *   Envanterde KARE     : yigini ikiye bol
+ *   Envanterde KARE     : yigini ikiye bol (yaratici paletinde KARE / UCGEN: alttaki barda sola / saga, YUKARI / ASAGI: paleti kaydir)
  *   Envanterde SELECT + KARE : imlecin ustundeki esyayi at
  *   Hayatta kalma: agac kir -> tahta -> cubuk -> kazma/balta/kurek/kilic (envanter > URETIM)
  *   Comelirken L        : etkilesim yerine blok koyar
@@ -3452,7 +3452,7 @@ static int timeMode, rdist = 5, lookSens = 3;
 static float spawnx, spawny, spawnz;
 static char msg[64];
 static float msgT;
-static int menuSel, invTab, invCur, invHeld = -1, palCur, recCur;
+static int menuSel, invTab, invCur, invHeld = -1, palCur, palScroll, recCur; /* palScroll: yaratici paletinde ilk gorunen satir */
 static float food = 20, sat = 5, exh, starveT, eatT, swingP, equipT, bobT, handSpd, fovAdd, eyeH = 1.62f;
 /* ---- KILIC KOMBOSU: 1 normal, 2 hizli, 3 yavas + fazla hasar ---- */
 static int cmb_step, cmb_hit, cmb_queue;      /* cmb_step: 0..2 */
@@ -3464,7 +3464,7 @@ static const float CMB_MUL[3] = {1.0f, 1.0f, 2.0f};    /* hasar carpani */
 /* ---- KILIC EL ANIMASYONU (3 boyutlu model) ----
  * Poz: tutus noktasi (x, y: ekran pikseli), a: bicagin dikeyden SAGA egimi (rad), s: olcek,
  *      yw: kilicin dikey eksen etrafinda donusu (yan kalinlik gorunsun diye), pt: one (-) / arkaya (+) yatma.
- * 1. vurus: sagdan sola   2. vurus: soldan saga   3. vurus: yukaridan asagi (agir, kilic one dogru iner). */
+ * 1. vurus: sagdan sola   2. vurus: soldan saga   3. vurus: sag ustten sol alta capraz, bicagin keskin SOL kenariyla (agir). */
 typedef struct { float x, y, a, s, yw, pt; } SPose;
 #define SW_K 0.035f     /* model birimi (piksel) -> dunya olcegi */
 static SPose sp_lerp(SPose a, SPose b, float k) {
@@ -3475,10 +3475,10 @@ static SPose sp_lerp(SPose a, SPose b, float k) {
 static const SPose SP_REST = { SCR_W - 100, SCR_H - 14, 0.28f, 1.00f, -0.55f, 0.00f };
 static const SPose SP_W[3] = { { 385, 246,  0.95f, 1.00f, -0.90f,  0.00f },   /* 1: saga cekilmis                      */
                                { 245, 236, -1.10f, 1.00f, -0.15f, -0.45f },   /* 2: solda hazir                        */
-                               { 345, 175,  0.20f, 1.00f, -0.45f,  0.25f } }; /* 3: bas ustune kaldirilmis             */
+                               { 350, 172,  0.85f, 1.00f, -0.55f,  0.10f } }; /* 3: sag ustte kaldirilmis              */
 static const SPose SP_E[3] = { { 250, 228, -1.25f, 1.00f, -0.15f, -0.45f },   /* 1: solda bitti                        */
                                { 370, 244,  0.95f, 1.00f, -0.85f, -0.15f },   /* 2: sagda bitti                        */
-                               { 285, 205, -0.55f, 0.95f, -0.75f, -1.15f } }; /* 3: kilic one dogru asagi inmis        */
+                               { 258, 238, -1.25f, 0.98f, -0.20f, -0.30f } }; /* 3: sol altta bitti (sol kenarla)      */
 static const float SP_TW[3] = {0.26f, 0.26f, 0.48f};  /* hazirlik biter */
 static const float SP_TE[3] = {0.60f, 0.60f, 0.78f};  /* savurma biter  */
 static SPose shp = { SCR_W - 100, SCR_H - 14, 0.28f, 1.00f, -0.55f, 0.00f }, cmb_from = { SCR_W - 100, SCR_H - 14, 0.28f, 1.00f, -0.55f, 0.00f };
@@ -9410,6 +9410,23 @@ static void draw_sword_hand(u8 hid, float bx, float by, float eq) {
     sceGuDisable(GU_DEPTH_TEST); sceGuEnable(GU_BLEND);
     sceGuDepthMask(GU_FALSE);
 }
+/* DONER BICAK: basili tutunca bicak cevrede degil ELDE doner; elden cikan bir zincirin ucunda kendi ekseninde doner */
+static void spin_hand(int tile) {
+    float ax = SCR_W - 62, ay = SCR_H + 4;                                   /* el: ekranin sag alti */
+    float cx = SCR_W - 150 + sinf(gt * 9.0f) * 4.0f, cy = SCR_H - 96 + cosf(gt * 11.0f) * 3.0f; /* bicagin merkezi */
+    const int N = 11;
+    for (int i = 1; i < N; i++) { /* zincir halkalari: dik / yatik donusumlu, hafif sallanir */
+        float f = (float)i / N;
+        float x = ax + (cx - ax) * f + sinf(f * PI) * (7.0f + sinf(gt * 13.0f + i) * 2.0f), y = ay + (cy - ay) * f;
+        int w = (i & 1) ? 5 : 9, h = (i & 1) ? 9 : 5, g = 150 + (i * 13) % 40;
+        rect((int)x - w / 2 - 1, (int)y - h / 2 - 1, w + 2, h + 2, RGBA(28, 28, 32, 255));
+        rect((int)x - w / 2, (int)y - h / 2, w, h, RGBA(g, g + 4, g + 14, 255));
+    }
+    rect((int)ax - 13, (int)ay - 20, 26, 24, RGBA(120, 82, 55, 255)); /* yumruk */
+    rect((int)ax - 11, (int)ay - 18, 22, 20, RGBA(205, 152, 112, 255));
+    for (int k = 4; k >= 0; k--) /* bicak: kendi ekseninde doner; arkadaki koyu katmanlar kalinlik verir */
+        tquad(cx + k * 1.2f, cy - k * 0.5f, 90, 90, spinA, tile, k ? RGBA(110, 110, 110, 255) : 0xFFFFFFFF);
+}
 static void draw_hand(void) {
     if (devil_form && dmode) return; /* guc modunda esya gorunmez */
     float sw = sinf(swingP * PI), eq = equipT * equipT, bs = clampf(handSpd / 5.0f, 0, 1);
@@ -9455,10 +9472,7 @@ static void draw_hand(void) {
             px = SCR_W - 128 - 85 * p + j; py = SCR_H - 30 - 18 * p; ang = -0.12f - 0.5f * p;
             cs = cosf(ang); sn = sinf(ang);
         }
-        if (hid == SPINNER && spinning) {
-            ang = spinA; px = SCR_W - 150; py = SCR_H - 55;
-            cs = cosf(ang); sn = sinf(ang);
-        }
+        if (hid == SPINNER && spinning) { spin_hand(tile); return; }
         for (int k = 4; k >= 0; k--) { /* arkadaki koyu katmanlar kalinlik hissi verir */
             float ox = 40 + k * 1.6f, oy = -42 - k * 0.6f;
             u32 c = k ? RGBA(110, 110, 110, 255) : 0xFFFFFFFF;
@@ -9742,7 +9756,10 @@ static void draw_help(void) {
     ctext(SCR_W / 2, SCR_H - 12, 1, 0xFFAAAAAA, "GERI: X VEYA O");
 }
 
-#define PAL_COLS 15
+#define PAL_COLS 16   /* yaratici paleti: kucuk kutular, ekrana sigmayan satirlar kaydirilir */
+#define PAL_S 24      /* kutu boyu */
+#define PAL_P 26      /* kutu araligi */
+#define PAL_VROWS 6   /* ayni anda gorunen satir */
 #define REC_ROWS 6
 static void rec_part(int x, int y, u8 id, int n, int ok) {
     Slot sl = {id, 1, 0};
@@ -9808,6 +9825,12 @@ static void draw_chest(void) {
     ctext(SCR_W / 2, 252, 1, 0xFFFFFFFF, "X: YIGINI AKTAR   KARE: BIR TANE   O: KAPAT");
     if (msgT > 0) ctext(SCR_W / 2, 263, 1, 0xFF55FFFF, msg);
 }
+static void pal_slot(int x, int y, int s, u8 id) { /* yaratici paleti: kucuk, sayisiz kutu */
+    rect(x, y, s, s, RGBA(40, 40, 44, 190));
+    rect(x, y, s, 1, RGBA(15, 15, 18, 230)); rect(x, y, 1, s, RGBA(15, 15, 18, 230));
+    rect(x, y + s - 1, s, 1, RGBA(170, 170, 180, 200)); rect(x + s - 1, y, 1, s, RGBA(170, 170, 180, 200));
+    icon(x + 2, y + 2, s - 4, id);
+}
 static void draw_inv(void) {
     char b[96];
     rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, 180));
@@ -9833,14 +9856,31 @@ static void draw_inv(void) {
             if (mxd) { snprintf(b, sizeof(b), "DAYANIKLILIK %d/%d", mxd - inv[s].d, mxd); ctext(SCR_W / 2, 208, 1, 0xFFCCCCCC, b); }
         }
     } else if (mode == 0) {
-        ctext(SCR_W / 2, 26, 1, 0xFFAAAAAA, "L / R: SEKME   X: HOTBARA AL   KARE: SONRAKI KUTU   O: KAPAT");
-        int x0 = (SCR_W - PAL_COLS * 31 + 1) / 2;
-        for (int i = 0; i < npal; i++) {
-            Slot sl = {pal[i], 1, 0};
-            slot_draw(x0 + (i % PAL_COLS) * 31, 40 + (i / PAL_COLS) * 31, 30, &sl, 0, 0);
+        ctext(SCR_W / 2, 26, 1, 0xFFAAAAAA, "L / R: SEKME   X: HOTBARA AL   KARE / UCGEN: ALT BAR SOLA / SAGA   O: KAPAT");
+        int rows = (npal + PAL_COLS - 1) / PAL_COLS, maxsc = rows > PAL_VROWS ? rows - PAL_VROWS : 0, cr = palCur / PAL_COLS;
+        if (cr < palScroll) palScroll = cr;                          /* imlec yukari tasti: yukari kay */
+        if (cr >= palScroll + PAL_VROWS) palScroll = cr - PAL_VROWS + 1; /* imlec asagi tasti: asagi kay */
+        if (palScroll > maxsc) palScroll = maxsc;
+        if (palScroll < 0) palScroll = 0;
+        int gw = PAL_COLS * PAL_P, x0 = (SCR_W - gw - 8) / 2, y0 = 38;
+        for (int r = 0; r < PAL_VROWS; r++)
+            for (int c = 0; c < PAL_COLS; c++) {
+                int i = (palScroll + r) * PAL_COLS + c;
+                if (i >= npal) break;
+                pal_slot(x0 + c * PAL_P, y0 + r * PAL_P, PAL_S, pal[i]);
+            }
+        frame_box(x0 + (palCur % PAL_COLS) * PAL_P - 2, y0 + (cr - palScroll) * PAL_P - 2, PAL_S + 4, PAL_S + 4, 2, 0xFFFFFFFF);
+        { /* kaydirma cubugu */
+            int tx = x0 + gw + 3, th = PAL_VROWS * PAL_P - 2;
+            rect(tx, y0, 4, th, RGBA(255, 255, 255, 35));
+            if (maxsc > 0) {
+                int bh = th * PAL_VROWS / rows, by;
+                if (bh < 10) bh = 10;
+                by = y0 + (th - bh) * palScroll / maxsc;
+                rect(tx, by, 4, bh, RGBA(255, 255, 255, 190));
+            }
         }
-        frame_box(x0 + (palCur % PAL_COLS) * 31 - 2, 40 + (palCur / PAL_COLS) * 31 - 2, 34, 34, 2, 0xFFFFFFFF);
-        ctext(SCR_W / 2, 204, 2, 0xFFFFFF55, BI[pal[palCur]].n);
+        ctext(SCR_W / 2, 200, 2, 0xFFFFFF55, BI[pal[palCur]].n);
         int hx = (SCR_W - 9 * SLOT_HOT) / 2;
         for (int i = 0; i < 9; i++) slot_draw(hx + i * SLOT_HOT, 232, SLOT_HOT, &inv[i], 0, 0);
         frame_box(hx + hot * SLOT_HOT - 2, 230, SLOT_HOT + 4, SLOT_HOT + 4, 2, 0xFFFFFFFF);
@@ -11201,11 +11241,6 @@ static void draw_arrows(void) {
             box(a->x - dx * k * 0.25f + cosf(p) * 0.4f, a->y + sinf(p) * 0.4f, a->z - dz * k * 0.25f, 0.07f, 0.07f, 0.07f, 0, 255, 150, 255);
         }
     }
-    if (spinning) for (int k = 0; k < 3; k++) /* cevrede donen bicaklar */
-        for (int j = 0; j < 6; j++) {
-            float a = spinA * 0.6f + k * 2.094f - j * 0.12f;
-            box(pl.x + cosf(a) * 2.2f, pl.y + 0.8f, pl.z + sinf(a) * 2.2f, 0.2f - j * 0.025f, 0.035f, 0.1f, -a, 225 - j * 18, 232 - j * 16, 245 - j * 8);
-        }
     bat_flush(); baton = 0;
 }
 /* Kara Seytan eli: avuc + dort pence + bas parmak. s: boyut, (fx,fz): parmaklarin yonu */
@@ -11996,7 +12031,8 @@ int main(void) {
                 if (pr & PSP_CTRL_UP) palCur = palCur >= PAL_COLS ? palCur - PAL_COLS : palCur;
                 if (pr & PSP_CTRL_DOWN) palCur = palCur + PAL_COLS < npal ? palCur + PAL_COLS : npal - 1;
                 if (pr & PSP_CTRL_CROSS) { u8 id = pal[palCur]; inv[hot].id = id; inv[hot].n = maxs(id); inv[hot].d = 0; }
-                if (pr & PSP_CTRL_SQUARE) { hot = (hot + 1) % 9; }
+                if (pr & PSP_CTRL_SQUARE) hot = (hot + 8) % 9;   /* KARE: alttaki barda sola */
+                if (pr & PSP_CTRL_TRIANGLE) hot = (hot + 1) % 9; /* UCGEN: alttaki barda saga */
                 if (pr & PSP_CTRL_CIRCLE) state = ST_PLAY;
             } else {
                 recipe_input(pr, 0);
