@@ -10996,6 +10996,36 @@ static void dz_sword(int x, int z, int d) { /* kuma saplanmis dev kilic */
     DP(0, g + 11, 0, 0, g + 14, 0, PLANKS); DP(-1, g + 15, 0, 1, g + 16, 0, GOLDB);
 }
 #undef DP
+/* ---- COL DUNYASI yapi yerlesimi ----
+ * Her turun adedi aralik icinde rastgele secilir; yerler butun haritaya rastgele dagilir ve birbirinden UZAK secilir.
+ * TAPINAK (ucgen catili) 2-5 | KOPEK 1 | KEDI 1 | KILIC 2-4 | diger heykeller (dino, bas, kol, yatik heykel, sutunlar) her biri 2-4 | ev 3-5 */
+enum { DS_TEMPLE, DS_DOG, DS_CAT, DS_SWORD, DS_DINO, DS_HEAD, DS_ARM, DS_FALLEN, DS_COLUMNS, DS_HOUSE, DS_NTYPE };
+static const unsigned char DS_MIN[DS_NTYPE] = {2, 1, 1, 2, 2, 2, 2, 2, 2, 3};
+static const unsigned char DS_MAX[DS_NTYPE] = {5, 1, 1, 4, 4, 4, 4, 4, 4, 5};
+#define DS_MAXN 48
+static int ds_n, ds_x[DS_MAXN], ds_z[DS_MAXN], ds_t[DS_MAXN];
+static void ds_plan(int mx, int mz) { /* her yapi icin 200 rastgele aday: onceki yapilara en uzak olan secilir */
+    ds_n = 0;
+    for (int t = 0; t < DS_NTYPE; t++) {
+        int n = DS_MIN[t] + (int)(rnd() % (unsigned)(DS_MAX[t] - DS_MIN[t] + 1));
+        for (int i = 0; i < n && ds_n < DS_MAXN; i++) {
+            int bx = 0, bz = 0; float best = -1;
+            for (int c = 0; c < 200; c++) {
+                int x = 18 + (int)(rnd() % (unsigned)(WX - 36)), z = 18 + (int)(rnd() % (unsigned)(WZ - 36));
+                if ((x - mx) * (x - mx) + (z - mz) * (z - mz) < 30 * 30) continue; /* sunagin cevresi bos */
+                float score = 1e9f;
+                for (int j = 0; j < ds_n; j++) {
+                    float dx = (float)(x - ds_x[j]), dz = (float)(z - ds_z[j]), dd = sqrtf(dx * dx + dz * dz);
+                    if (ds_t[j] != t) dd *= 1.6f; /* ayni turdekiler birbirinden daha uzak dursun */
+                    if (dd < score) score = dd;
+                }
+                if (score > best) { best = score; bx = x; bz = z; }
+            }
+            if (best < 0) continue;
+            ds_x[ds_n] = bx; ds_z[ds_n] = bz; ds_t[ds_n] = t; ds_n++;
+        }
+    }
+}
 static void gen_desert(void) {
     u8 *kw = world; int kd = cur_dim, left = 24;
     world = worlds[3]; cur_dim = 4;
@@ -11007,37 +11037,22 @@ static void gen_desert(void) {
             for (int y = 0; y <= h; y++) wset(x, y, z, y == 0 ? BEDROCK : (y < h - 18 ? STONE : (y < h - 13 ? SANDSTONE : SAND)));
         }
     int mx = WX / 2, mz = WZ / 2;
-    /* sunaktan guneye bakinca gorulen sahne: onde yatik heykel, arkada tapinak, iki gomulu ev */
-    dz_temple(mx, mz + 40, -1, &left);
-    dz_house(mx + 20, mz + 36, -1, 6, &left);
-    dz_house(mx + 22, mz + 22, -1, 3, &left);
-    dz_fallen(mx - 4, mz + 18, -1, 1);
-    dz_head(mx - 20, mz + 28, -1);
-    dz_cat(mx - 17, mz + 42, -1);
-    dz_dog(mx + 14, mz + 10, -1);
-    /* haritanin geri kalani: her 24 blokta bir yapi */
-    int cell = 0;
-    for (int cz = 0; cz < 8; cz++)
-        for (int cx = 0; cx < 8; cx++) {
-            int x = 12 + cx * 24 + (int)(rnd() % 5) - 2, z = 12 + cz * 24 + (int)(rnd() % 5) - 2;
-            if (abs(x - mx) < 18 && abs(z - mz) < 18) continue;       /* sunak */
-            if (abs(x - mx) < 36 && z > mz && z < mz + 56) continue;  /* hazir sahne */
-            if ((++cell * 6) % 13 < 6) continue; /* yapilar yaklasik %40 seyrek */
-            int d = z < mz ? 1 : -1;
-            switch ((cx * 5 + cz * 7) % 12) {
-            case 0: dz_temple(x, z, d, &left); break;
-            case 1: dz_dino(x, z, d); break;
-            case 2: dz_house(x, z, d, 6, &left); break;
-            case 3: dz_cat(x, z, d); break;
-            case 4: dz_head(x, z, d); break;
-            case 5: dz_arm(x, z, d); break;
-            case 6: dz_columns(x, z, d); dz_house(x, z - 9 * d, d, 9, &left); break; /* altinda gizli ev */
-            case 7: dz_dog(x, z, d); break;
-            case 8: dz_house(x, z, d, 3, &left); break;
-            case 10: dz_sword(x, z, d); break;
-            default: dz_fallen(x - 5, z, d, 1); break;
-            }
+    ds_plan(mx, mz);
+    for (int i = 0; i < ds_n; i++) {
+        int x = ds_x[i], z = ds_z[i], d = z < mz ? 1 : -1; /* yapilarin on yuzu sunaga bakar */
+        switch (ds_t[i]) {
+        case DS_TEMPLE: dz_temple(x, z, d, &left); break;
+        case DS_DOG: dz_dog(x, z, d); break;
+        case DS_CAT: dz_cat(x, z, d); break;
+        case DS_SWORD: dz_sword(x, z, d); break;
+        case DS_DINO: dz_dino(x, z, d); break;
+        case DS_HEAD: dz_head(x, z, d); break;
+        case DS_ARM: dz_arm(x, z, d); break;
+        case DS_FALLEN: dz_fallen(x - 5, z, d, 1); break;
+        case DS_COLUMNS: dz_columns(x, z, d); dz_house(x, z - 9 * d, d, 9, &left); break; /* altinda gizli ev */
+        default: dz_house(x, z, d, (i & 1) ? 6 : 3, &left); break;
         }
+    }
     for (int i = 0; i < 54; i++) { /* ara bosluklar: kucuk tas parcalari ve kaktusler */
         int x = 4 + rnd() % (WX - 8), z = 4 + rnd() % (WZ - 8), h = dz_h(x, z);
         if ((abs(x - mx) < 12 && abs(z - mz) < 12) || world[IDX(x, h + 1, z)] || world[IDX(x, h, z)] != SAND) continue;
