@@ -2690,6 +2690,7 @@ typedef struct {
 } Sec;
 static Sec sec[NSEC];
 static int mesh_bytes, full_build = 1;
+static float mesh_far = 999.0f, mesh_low_t; /* bellek yetmezse gorus kisalir (delik yerine sis) */
 
 static void free_sec(Sec *s) {
     if (s->mem) { free(s->mem); mesh_bytes -= s->bytes; }
@@ -2700,7 +2701,7 @@ static void free_sec(Sec *s) {
 /* dunya degisince: her sey silinir, gorunenler ihtiyac oldukca uretilir */
 static void rebuild_all(void) {
     for (int i = 0; i < NSEC; i++) { free_sec(&sec[i]); sec[i].conn_dirty = 1; sec[i].urgent = 0; sec[i].seen = 0; }
-    full_build = 1;
+    full_build = 1; mesh_far = 999.0f; mesh_low_t = 0;
 }
 
 static void update_top(int x, int z) {
@@ -5983,7 +5984,7 @@ static int load_world(void) {
     memset(&fin, 0, sizeof(fin)); memset(&dev, 0, sizeof(dev)); void_t = 0;
     cur_dim = (v4 && cave.on && edim == 1 && (!void_done || reborn)) ? 1 : ((v5 && edim == 2) ? 2 : ((v5 && void_done && edim == 3) ? 3 : ((v5 && edim == 4 && worlds[3][0] == BEDROCK) ? 4 : 0)));
     zov_on = v5 && zs.zov_on && inb(zs.zov_x, zs.zov_y, zs.zov_z); zov_x = zs.zov_x; zov_y = zs.zov_y; zov_z = zs.zov_z;
-    { int ext_ok = worlds[4][0] == BEDROCK && worlds[4][IDX(1, 0, 0)] == DARKROCK; /* arenali surum */
+    { int ext_ok = worlds[4][0] == BEDROCK && worlds[4][IDX(1, 0, 0)] == GLOW; /* arenali surum */
       if (!ext_ok) memset(worlds[4], 0, NW);
       ext_bad = v5 && (ex.dim & 256) != 0 && !ext_ok;
       mtn = v5 && (ex.dim & 256) != 0 && ext_ok; } /* dag bolgesinde kaydedildiyse orada baslar */
@@ -9370,8 +9371,9 @@ static void draw_clouds(void) {
         if (hf(i, 91, j) < 0.5f) continue;
         float x = -80.0f + fmodf(i * 32.0f + gt * 1.5f, 288.0f);
         float z = -80.0f + j * 32.0f;
-        if (!in_view(x, WY + 6.0f, z, 20.0f)) continue;
-        box(x, WY + 6.0f, z, 10 + hf(i, 92, j) * 6, 1.2f, 7 + hf(i, 93, j) * 6, 0, c, c, c);
+        float cy = mtn && !cur_dim ? 53.0f : WY + 6.0f; /* dagda zirveler bulutlari deler */
+        if (!in_view(x, cy, z, 20.0f)) continue;
+        box(x, cy, z, 10 + hf(i, 92, j) * 6, 1.2f, 7 + hf(i, 93, j) * 6, 0, c, c, c);
     }
 }
 static void outline(int x, int y, int z) {
@@ -10090,7 +10092,7 @@ static void find_visible(void) {
             /* kameraya dogru geri donulmez */
             if ((d == 0 && sx < camsx) || (d == 1 && sx > camsx) || (d == 2 && sy < camsy) ||
                 (d == 3 && sy > camsy) || (d == 4 && sz < camsz) || (d == 5 && sz > camsz)) continue;
-            if (e < 6 && !(sec[s].conn[e] & (1 << d))) continue;
+            if (!(mtn && !cur_dim) && e < 6 && !(sec[s].conn[e] & (1 << d))) continue; /* dagda gorunurluk elemesi yok */
             int nx = sx + FN[d][0], ny = sy + FN[d][1], nz = sz + FN[d][2];
             if (nx < 0 || ny < 0 || nz < 0 || nx >= NCX || ny >= NSY || nz >= NCZ) continue;
             int n = SIDX(nx, ny, nz), ne = d ^ 1;
@@ -10105,7 +10107,7 @@ static void find_visible(void) {
 /* yalnizca gorunen bolumlerin mesh'ini uretir (yakindan uzaga), uzun suredir gorunmeyenleri siler */
 static void stream_sections(void) {
     u64 t0 = sceKernelGetSystemTimeWide();
-    int built = 0, urgent = 0, oom = 0;
+    int built = 0, urgent = 0, oom = 0, low = 0;
     for (int i = 0; i < nvis; i++) sec[vlist[i]].seen = gt;
     for (int i = 0; i < nvis; i++) {
         Sec *s = &sec[vlist[i]];
@@ -10118,12 +10120,14 @@ static void stream_sections(void) {
             for (int k = 0; k < NSEC; k++) if (sec[k].mem && sec[k].seen != gt) free_sec(&sec[k]);
             ok = build_sec(vlist[i]);
             for (int k = nvis - 1; !ok && k > i; k--)
-                if (sec[vlist[k]].mem) { free_sec(&sec[vlist[k]]); ok = build_sec(vlist[i]); }
+                if (sec[vlist[k]].mem) { low = 1; free_sec(&sec[vlist[k]]); ok = build_sec(vlist[i]); }
         }
-        if (!ok) { oom = 1; break; }
+        if (!ok) { oom = low = 1; break; }
         built++;
     }
     full_build = 0;
+    if (low && gt - mesh_low_t > 0.3f) { mesh_far = fmaxf(32.0f, fminf(mesh_far, cam.far) - 8.0f); mesh_low_t = gt; }
+    else if (!low && mesh_far < 999.0f && gt - mesh_low_t > 8.0f) { mesh_far += 4.0f; mesh_low_t = gt; if (mesh_far > 200.0f) mesh_far = 999.0f; }
     for (int i = 0; i < NSEC; i++) {
         Sec *s = &sec[i];
         if (!s->mem || s->seen == gt) continue; /* bos bolumler bellek tutmaz */
@@ -11858,7 +11862,7 @@ static int yt_ri[48]; static u8 yt_rb[48];
 static void yt_reset(void) { memset(&yt, 0, sizeof(yt)); memset(ysn, 0, sizeof(ysn)); memset(ybl, 0, sizeof(ybl)); memset(yic, 0, sizeof(yic)); ytn = 0; }
 static void yt_scan(void) { /* arena koordinatlari dag bolgesi dizisinin y = 0 satirindan okunur */
     u8 *W = worlds[4];
-    yt.scanned = 1; yt.ok = W[IDX(1, 0, 0)] == DARKROCK;
+    yt.scanned = 1; yt.ok = W[IDX(1, 0, 0)] == GLOW;
     if (!yt.ok) return;
     yt.ax = W[IDX(2, 0, 0)] * 16 + W[IDX(3, 0, 0)]; yt.az = W[IDX(4, 0, 0)] * 16 + W[IDX(5, 0, 0)];
     yt.col = W[IDX(6, 0, 0)] == GLOW; yt.hy = W[IDX(7, 0, 0)] * 16 + W[IDX(8, 0, 0)];
@@ -12375,6 +12379,8 @@ static const u8 MTN_MAP[32 * 32] = {
     46,56,57,58,43,43,43,44,55,58,58,58,56,44,43,43,43,43,43,43,43,43,46,57,58,58,58,58,58,56,44,43,
     43,43,43,43,43,43,43,44,46,49,49,45,43,43,43,43,43,43,43,43,43,43,56,58,55,54,57,58,55,47,43,43,
     43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,47,54,46,43,43,44,44,43,43,43,43};
+#define CAVE_X 40
+#define CAVE_Z 150
 static void mtn_gen(void) {
     static short H[WX * WZ]; static float Hs[WX];
     u8 *W = worlds[4];
@@ -12393,6 +12399,17 @@ static void mtn_gen(void) {
             float fx = gx - ix, fz = gz - iz;
             float m = lerp(lerp(MTN_MAP[iz * 32 + ix], MTN_MAP[iz * 32 + jx], fx), lerp(MTN_MAP[jz * 32 + ix], MTN_MAP[jz * 32 + jx], fx), fz);
             m += (fbm2(x * 0.06f + 811, z * 0.06f + 523) - 0.5f) * 8.0f + (vn2(x * 0.11f + 44, z * 0.11f + 91) - 0.5f) * 3.0f; /* kayalik puruzler */
+            static const short PK[5][2] = {{56, 98}, {112, 14}, {170, 36}, {160, 164}, {12, 112}};
+            for (int k = 0; k < 5; k++) { /* bulutlari delen sivri zirveler */
+                float dx = (float)(x - PK[k][0]), dz = (float)(z - PK[k][1]);
+                m = fmaxf(m, WY - 3 - sqrtf(dx * dx + dz * dz) * 1.25f + (vn2(x * 0.15f + 7, z * 0.15f + 3) - 0.5f) * 5.0f);
+            }
+            { /* magara kosesi: arkada ucurum, iki yanda kaya kollari, onde duz patika */
+                int ax = abs(x - CAVE_X), dz = z - CAVE_Z;
+                if (dz <= 0 && dz > -24 && ax < 20) m = fmaxf(m, 57.0f - (ax > 10 ? (ax - 10) * 1.6f : 0) - (dz < -12 ? (-12 - dz) * 1.2f : 0));
+                if (dz > 0 && dz <= 14 && ax >= 7 && ax < 16) m = fmaxf(m, 55.0f - dz * 0.8f - (ax - 7) * 0.6f);
+                if (dz > 0 && dz <= 26 && ax < 7) m = 41.0f;
+            }
             float s = sm(clampf(j / 30.0f, 0, 1)), h = lerp(Hs[x], m, s);
             if (h > WY - 3) h = WY - 3;
             if (h < 14) h = 14;
@@ -12436,12 +12453,7 @@ static void mtn_gen(void) {
         if (mn > bestm) { bestm = mn; hx = x0; hz = z0; }
         if (mn >= 50) { hx = x0; hz = z0; break; }
     }
-    int ex = hx, ez = hz + 16; /* giris: salonun guneyinde, dagin yamacinda */
-    while (ez < WZ - MT_OV - 36 && H[ex + WX * ez] > 46) ez++;
-    int ey = H[ex + WX * ez];
-    if (ey < 40) ey = 40;
-    if (ey > 48) ey = 48;
-    ey++; /* girisin ayak hizasi */
+    const int ex = CAVE_X, ez = CAVE_Z, ey = 42; /* giris: guneybati kosesindeki kaya girintisi */
     const float hallY = 37.0f;
     int steps = (int)(sqrtf((float)((hx - ex) * (hx - ex) + (hz - ez) * (hz - ez))) / 1.4f) + 1;
     float sx = (float)ex, sz = (float)(ez - 6), sy = ey + 1.5f, px = sx, py = sy, pz = sz, cy = sy;
@@ -12514,7 +12526,7 @@ static void mtn_gen(void) {
         for (int z = az - YT_R - 1; z <= az - YT_R + 1; z++) /* oda ile arena arasi: duvara kadar koridor */
             for (int x = ax - 3; x <= ax + 3; x++) for (int y = YT_FLOORY + 1; y <= YT_FLOORY + 5; y++) W[IDX(x, y, z)] = AIR;
         for (int x = ax - 3; x <= ax + 3; x++) for (int y = YT_FLOORY + 1; y <= YT_FLOORY + 5; y++) W[IDX(x, y, az - YT_R - 2)] = DARKROCK; /* patlayacak duvar */
-        W[IDX(1, 0, 0)] = DARKROCK; /* surum isareti + arena koordinatlari (4 bit sayilar blok kimligi olarak) */
+        W[IDX(1, 0, 0)] = GLOW; /* surum isareti + arena koordinatlari (4 bit sayilar blok kimligi olarak) */
         W[IDX(2, 0, 0)] = (u8)(ax >> 4); W[IDX(3, 0, 0)] = (u8)(ax & 15); W[IDX(4, 0, 0)] = (u8)(az >> 4); W[IDX(5, 0, 0)] = (u8)(az & 15);
         W[IDX(6, 0, 0)] = AIR; W[IDX(7, 0, 0)] = (u8)(hy >> 4); W[IDX(8, 0, 0)] = (u8)(hy & 15);
     }
@@ -12543,7 +12555,7 @@ static void mtn_sync(int to) { /* ortak MT_OV satirlik seridi iki harita arasind
 }
 static void mtn_cross(int to) { /* to = 1: yeryuzunden dag bolgesine, 0: geri */
     fall_land_all();
-    if (to && (worlds[4][0] != BEDROCK || worlds[4][IDX(1, 0, 0)] != DARKROCK)) mtn_gen(); /* arenasiz eski surum de yeniden uretilir */
+    if (to && (worlds[4][0] != BEDROCK || worlds[4][IDX(1, 0, 0)] != GLOW)) mtn_gen(); /* arenasiz eski surum de yeniden uretilir */
     mtn_sync(to);
     mtn = to; set_dim(0);
     pl.z += to ? (float)(WZ - MT_OV) : -(float)(WZ - MT_OV);
@@ -13046,6 +13058,7 @@ static void frame(float dt, float fps) {
             fogfar = lerp(fogfar, 56.0f, boss.light); fognear = lerp(fognear, 24.0f, boss.light);
         }
     }
+    if (!headW && cur_dim == 0 && fogfar > mesh_far) { fogfar = mesh_far; fognear = fogfar * 0.55f; }
     cam_update(fovy, fogfar);
     if (!headW && !DARKDIM) { /* gunes, ay, yildizlar: bakis yonune gore */
         float a = (LIGHTW ? 0.25f : dayT) * 2 * PI; /* aydinlik dunyada gunes hep tepede */
