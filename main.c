@@ -2224,6 +2224,11 @@ static u32 tile_px2(int t, int x, int y) {
     return 0;
 }
 static u32 tile_px(int t, int x, int y) {
+    if (t == T_ICE) { /* buz: acik mavi, beyaz catlak cizgileri (T_FARM_D dagitimindan ONCE olmali) */
+        float n = tz(t, x, y), n2 = tz(t + 70, x / 2, y / 2);
+        int st = ((x + 2 * y + (int)(n2 * 6.0f)) % 7) == 0;
+        return col3(st ? 214 : 160, st ? 238 : 205, 250, 0.92f + n * 0.14f, 255);
+    }
     if (t >= T_FARM_D) return tile_px2(t, x, y);
     float n = tz(t, x, y), n2 = tz(t + 70, x / 2, y / 2), bl = tvn(t + 30, x, y);
     switch (t) {
@@ -2283,7 +2288,6 @@ static u32 tile_px(int t, int x, int y) {
         if (y % 4 == 3 || (x + off) % 8 == 7) return col3(185, 180, 170, 0.9f + n * 0.15f, 255);
         return col3(150, 70, 55, 0.76f + tz(t, cx, row) * 0.3f + n * 0.12f, 255); }
     case T_SNOW: return col3(246, 249, 253, 0.96f + n * 0.04f - (n2 > 0.93f ? 0.06f : 0), 255);
-    case T_ICE: { int st = ((x + 2 * y + (int)(n2 * 6.0f)) % 7) == 0; return col3(st ? 214 : 160, st ? 238 : 205, 250, 0.92f + n * 0.14f, 255); } /* buz: acik mavi, beyaz catlak cizgileri */
     case T_TNT_S: {
         if (y >= 4 && y <= 10) {
             int gx = x - 2, gy = y - 5;
@@ -12504,6 +12508,88 @@ static const u8 MTN_MAP[32 * 32] = {
     43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,47,54,46,43,43,44,44,43,43,43,43};
 #define CAVE_X 40
 #define CAVE_Z 150
+/* ---- maden magaralari: dar, duz kesitli, ahsap destekli galeriler; sonunda kucuk bir cevher odasi ---- */
+#define MOUTH_N 7
+#define MOUTH_LEN 18
+static int mtn_mouths(u8 *W, const short *H, int hx, int hz) {
+    static const int DX[4] = {1, -1, 0, 0}, DZ[4] = {0, 0, 1, -1};
+    int mx[MOUTH_N], mz[MOUTH_N], n = 0;
+    for (int tr = 0; tr < 20000 && n < MOUTH_N; tr++) {
+        int x = 26 + (int)(rnd() % (unsigned)(WX - 52)), z = 26 + (int)(rnd() % (unsigned)(WZ - 52)), d = (int)(rnd() & 3);
+        int ix = DX[d], iz = DZ[d], sx = -iz, sz = ix; /* iceri ve yan yon */
+        int fy = H[x + WX * z];
+#define HAT(a, s) H[(x + ix * (a) + sx * (s)) + WX * (z + iz * (a) + sz * (s))]
+        if (fy < 36 || fy > WY - 14) continue;
+        if (HAT(-3, 0) > fy + 1 || HAT(5, 0) < fy + 6 || HAT(10, 0) < fy + 6) continue; /* onu acik, arkasi kalin dag */
+        if (HAT(4, 4) < fy + 4 || HAT(4, -4) < fy + 4) continue;
+#undef HAT
+        if (abs(x - hx) < 26 && abs(z - hz) < 26) continue;          /* buz salonu */
+        if (abs(x - CAVE_X) < 30 && abs(z - CAVE_Z) < 34) continue;  /* yeti magarasi girisi */
+        int near_ = 0;
+        for (int k = 0; k < n; k++) if (abs(x - mx[k]) < 28 && abs(z - mz[k]) < 28) near_ = 1;
+        if (near_) continue;
+        mx[n] = x; mz[n] = z; n++;
+        float ph = rndf() * 2 * PI;
+        for (int a = -2; a <= MOUTH_LEN + 2; a++) {
+            int room = a > MOUTH_LEN - 3, hw = room ? 3 : 1, ht = 3; /* ic genislik 2*hw+1, yukseklik 3 */
+            int off = a > 2 ? (int)lrintf(sinf(a * 0.3f + ph) * 1.5f - sinf(2 * 0.3f + ph) * 1.5f) : 0;
+            int prop = !room && a >= 0 && a % 4 == 0; /* ahsap destek */
+            for (int l = -hw - 1; l <= hw + 1; l++)
+                for (int u = -1; u <= ht; u++) {
+                    int bx = x + ix * a + sx * (l + off), bz = z + iz * a + sz * (l + off), by = fy + 1 + u;
+                    if (bx < 3 || bx >= WX - 3 || bz < 3 || bz >= WZ - 3 || by < 3 || by >= WY - 2) continue;
+                    u8 *b = &W[IDX(bx, by, bz)];
+                    int side = abs(l) > hw;
+                    if (u < 0) { if (!side && *b == AIR) *b = STONE; }            /* duz zemin */
+                    else if (prop && (u == ht || side)) *b = (u == ht) ? PLANKS : LOG;
+                    else if (!side && u < ht) *b = AIR;
+                    else if (*b == STONE && rnd() % 7 == 0) *b = (rnd() % 3) ? COAL : IRON; /* duvarda cevher */
+                }
+        }
+        int gx = x + ix * MOUTH_LEN, gz = z + iz * MOUTH_LEN; /* odanin ortasinda isik */
+        if (gx > 3 && gx < WX - 4 && gz > 3 && gz < WZ - 4) W[IDX(gx, fy + 1, gz)] = GLOW;
+    }
+    return n;
+}
+/* ---- YETI MAGARASI GIRISI: yuksek, yuvarlak, koyu kemer; iki yaninda kizil isik, onunde yayilan kara kaya ---- */
+#define YM_H 10      /* kemer yuksekligi */
+#define YM_DEPTH 16  /* duzgun kemerli giris tunelinin boyu */
+/* (ax, d): kemer ekseninden yan uzaklik, zeminden yukseklik; k: olcek */
+static int ym_inside(int ax, int d, float k) {
+    static const float HWD[YM_H] = {5, 6, 6, 6, 6, 5.4f, 5, 4, 3, 1.6f};
+    if (d < 0) return 0;
+    int i = (int)(d / k);
+    return i < YM_H && ax <= HWD[i] * k + 0.25f;
+}
+static void yeti_mouth(u8 *W, int ex, int ey, int ez) {
+    for (int z = ez - YM_DEPTH; z <= ez + 8; z++)
+        for (int x = ex - 10; x <= ex + 10; x++) {
+            int ax = abs(x - ex), in = ez - z; /* in: iceri dogru derinlik */
+            float k = 1.0f - 0.4f * (in > 0 ? (float)in / YM_DEPTH : 0); /* iceri dogru daralir */
+            for (int y = ey - 3; y < WY - 2; y++) {
+                int d = y - ey;
+                u8 *b = &W[IDX(x, y, z)];
+                if (d < 0) { if (*b == AIR) *b = STONE; continue; }   /* duz zemin */
+                if (in < 0) { *b = AIR; continue; }                   /* onu acik */
+                if (ym_inside(ax, d, k)) { *b = AIR; continue; }
+                /* kemerin 2 blok kalinliginda koyu kabugu */
+                int rim = ym_inside(ax > 2 ? ax - 2 : 0, d, k) || ym_inside(ax, d - 2, k);
+                if (rim) *b = DARKROCK;
+                else if (in <= 1 && *b == AIR && d <= 13) *b = STONE; /* cephe bosluksuz */
+            }
+        }
+    for (int sd = -1; sd <= 1; sd += 2) {
+        W[IDX(ex + sd * 7, ey + 3, ez)] = MAGMA; /* kizil isiklar */
+        W[IDX(ex + sd * 7, ey, ez + 1)] = DARKROCK; W[IDX(ex + sd * 8, ey, ez + 1)] = DARKROCK; W[IDX(ex + sd * 8, ey + 1, ez + 1)] = DARKROCK; /* dipte moloz */
+    }
+    static const signed char LEG[6][2] = {{-9, 4}, {-7, 7}, {-2, 8}, {3, 7}, {7, 6}, {9, 3}};
+    for (int i = 0; i < 6; i++) /* zemine yayilan kara damarlar */
+        for (int t = 0; t <= 16; t++) {
+            int x = ex + (int)lrintf(LEG[i][0] * t / 16.0f), z = ez + (int)lrintf(LEG[i][1] * t / 16.0f);
+            W[IDX(x, ey - 1, z)] = DARKROCK;
+        }
+}
+
 static void mtn_gen(void) {
     static short H[WX * WZ]; static float Hs[WX];
     u8 *W = worlds[4];
@@ -12530,8 +12616,8 @@ static void mtn_gen(void) {
             { /* magara kosesi: arkada ucurum, iki yanda kaya kollari, onde duz patika */
                 int ax = abs(x - CAVE_X), dz = z - CAVE_Z;
                 if (dz <= 0 && dz > -24 && ax < 20) m = fmaxf(m, 57.0f - (ax > 10 ? (ax - 10) * 1.6f : 0) - (dz < -12 ? (-12 - dz) * 1.2f : 0));
-                if (dz > 0 && dz <= 14 && ax >= 7 && ax < 16) m = fmaxf(m, 55.0f - dz * 0.8f - (ax - 7) * 0.6f);
-                if (dz > 0 && dz <= 26 && ax < 7) m = 41.0f;
+                if (dz > 0 && dz <= 14 && ax >= 11 && ax < 19) m = fmaxf(m, 55.0f - dz * 0.8f - (ax - 11) * 0.6f);
+                if (dz > 0 && dz <= 26 && ax < 11) m = 41.0f;
             }
             float s = sm(clampf(j / 30.0f, 0, 1)), h = lerp(Hs[x], m, s);
             if (h > WY - 3) h = WY - 3;
@@ -12579,7 +12665,7 @@ static void mtn_gen(void) {
     const int ex = CAVE_X, ez = CAVE_Z, ey = 42; /* giris: guneybati kosesindeki kaya girintisi */
     const float hallY = 37.0f;
     int steps = (int)(sqrtf((float)((hx - ex) * (hx - ex) + (hz - ez) * (hz - ez))) / 1.4f) + 1;
-    float sx = (float)ex, sz = (float)(ez - 6), sy = ey + 1.5f, px = sx, py = sy, pz = sz, cy = sy;
+    float sx = (float)ex, sz = (float)(ez - YM_DEPTH + 1), sy = ey + 2.0f, px = sx, py = sy, pz = sz, cy = sy;
     for (int i = 0; i <= steps; i++) {
         float u = (float)i / steps, ease = u * u * (3 - 2 * u), wig = sinf(u * 7.0f) * 5.0f * sinf(u * PI);
         float dx = hx - sx, dz = hz - sz, dd = sqrtf(dx * dx + dz * dz) + 0.001f;
@@ -12593,18 +12679,7 @@ static void mtn_gen(void) {
         mtn_carve(W, px, py, pz, 2.4f + vn2(i * 0.3f + 50, 7) * 0.9f);
     }
     for (float yy = cy; yy > hallY + 0.5f || yy < hallY - 0.5f; yy += (yy > hallY ? -1.0f : 1.0f)) mtn_carve(W, (float)hx, yy, (float)hz, 2.6f); /* salona dikey baglanti */
-    for (int z = ez - 7; z <= ez + 7; z++) /* magara agzi: kaya kemer, koyu cerceve, onunde duzluk */
-        for (int x = ex - 6; x <= ex + 6; x++) {
-            int ax = abs(x - ex);
-            for (int y = ey - 4; y < WY - 2; y++) {
-                int d = y - ey; u8 *b = &W[IDX(x, y, z)];
-                int door = d >= 0 && d <= 4 && ax <= 3 && !(d == 4 && ax >= 2) && !(d == 3 && ax == 3);
-                if (d < 0) { if (*b == AIR) *b = STONE; }
-                else if (z > ez || door) *b = AIR;
-                else if (d <= 7 - ax / 2) *b = (z == ez && ax <= 4 && d <= 5) ? DARKROCK : STONE;
-            }
-        }
-    W[IDX(ex - 4, ey + 2, ez)] = GLOW; W[IDX(ex + 4, ey + 2, ez)] = GLOW;
+    yeti_mouth(W, ex, ey, ez);
     px = (float)hx; pz = (float)hz; py = hallY;
     for (int dz = -10; dz <= 10; dz++) /* buz salonu */
         for (int dy = -6; dy <= 6; dy++)
@@ -12653,6 +12728,7 @@ static void mtn_gen(void) {
         W[IDX(2, 0, 0)] = (u8)(ax >> 4); W[IDX(3, 0, 0)] = (u8)(ax & 15); W[IDX(4, 0, 0)] = (u8)(az >> 4); W[IDX(5, 0, 0)] = (u8)(az & 15);
         W[IDX(6, 0, 0)] = AIR; W[IDX(7, 0, 0)] = (u8)(hy >> 4); W[IDX(8, 0, 0)] = (u8)(hy & 15);
     }
+    mtn_mouths(W, H, (int)px, (int)pz);
     W[IDX(0, 0, 0)] = BEDROCK; /* "uretildi" isareti */
 }
 static void mtn_make_chests(void) { /* ilk gecisten hemen sonra, dag bolgesi aktifken (sandik kaydi bu boyuta yazilir) */
