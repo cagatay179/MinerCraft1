@@ -6574,6 +6574,42 @@ static int use_item(const Ray *r, u32 B, u32 pr) {
     }
     return 0;
 }
+/* SELECT + O: bakilan blogu ele al (farenin orta tusu gibi) */
+static void pick_block(void) {
+    Ray r = cast(5.0f);
+    if (!r.hit) return;
+    u8 id = gb(r.x, r.y, r.z);
+    if (id == AIR || is_hidden(id)) return;
+    if (is_bed(id)) id = BED;
+    else if (is_door(id)) id = DOOR;
+    else if (is_chest(id)) id = CHEST;
+    else if (is_stair(id)) id = stair_id(stair_mat(id), 0);
+    else if (is_water(id)) id = WBUCKET;
+    else if (id == WHEAT || (id > WHEAT && id <= WHEAT_LAST)) id = SEEDS;
+    else if (id >= CARROT && id <= CARROT_LAST) id = CARROTI;
+    else if (id == FARM_WET) id = FARM;
+
+    int slot = -1;
+    for (int i = 0; i < 9 && slot < 0; i++) if (inv[i].id == id) slot = i;
+    if (slot >= 0) hot = slot; /* zaten alt barda */
+    else {
+        int to = hot;
+        if (inv[hot].id)
+            for (int i = 0; i < 9; i++) if (!inv[i].id) { to = i; break; }
+        if (mode == 0) { /* yaratici: dogrudan ver */
+            inv[to].id = id; inv[to].n = maxs(id); inv[to].d = 0;
+        } else { /* hayatta kalma: yalnizca envanterde varsa getir */
+            int from = -1;
+            for (int i = 9; i < 36 && from < 0; i++) if (inv[i].id == id) from = i;
+            if (from < 0) return;
+            Slot t = inv[to]; inv[to] = inv[from]; inv[from] = t;
+        }
+        hot = to;
+    }
+    nameT = 1.5f; /* blok adi ekranda gorunsun */
+    snd(SN_CLICK, 0.6f, 1.3f);
+}
+
 static void update_player(float dt, const SceCtrlData *pad, u32 pr) {
     u32 B = pad->Buttons;
     float sx = (pad->Lx - 128) / 128.0f, sy = (pad->Ly - 128) / 128.0f;
@@ -10051,7 +10087,6 @@ static void draw_inv(void) {
 static unsigned short vlist[NSEC];
 static int nvis, camsx, camsy, camsz;
 
-static int dbg;               /* TEST: 0 normal, 1 arka yuz elemesi yok, 2 gorunurluk elemesi yok, 3 sis yok */
 static int sec_in_range(int sx, int sy, int sz) {
     float x0 = (float)(sx * CS), z0 = (float)(sz * CS);
     float dx = cam.ex < x0 ? x0 - cam.ex : (cam.ex > x0 + CS ? cam.ex - x0 - CS : 0);
@@ -10093,7 +10128,7 @@ static void find_visible(void) {
             /* kameraya dogru geri donulmez */
             if ((d == 0 && sx < camsx) || (d == 1 && sx > camsx) || (d == 2 && sy < camsy) ||
                 (d == 3 && sy > camsy) || (d == 4 && sz < camsz) || (d == 5 && sz > camsz)) continue;
-            if (dbg != 2 && !(mtn && !cur_dim) && e < 6 && !(sec[s].conn[e] & (1 << d))) continue; /* dagda gorunurluk elemesi yok */
+            if (!(mtn && !cur_dim) && e < 6 && !(sec[s].conn[e] & (1 << d))) continue; /* dagda gorunurluk elemesi yok */
             int nx = sx + FN[d][0], ny = sy + FN[d][1], nz = sz + FN[d][2];
             if (nx < 0 || ny < 0 || nz < 0 || nx >= NCX || ny >= NSY || nz >= NCZ) continue;
             int n = SIDX(nx, ny, nz), ne = d ^ 1;
@@ -10241,7 +10276,7 @@ static void draw_sec_range(int si, const unsigned short *ix, const VC *v, int fm
 static void draw_terrain(void) {
     drawnSecs = 0;
 #if MC_BACKFACE_CULL
-    if (dbg != 1) sceGuEnable(GU_CULL_FACE);
+    sceGuEnable(GU_CULL_FACE);
 #endif
     for (int i = 0; i < nvis; i++) { /* yakindan uzaga */
         int si = vlist[i];
@@ -10252,7 +10287,7 @@ static void draw_terrain(void) {
         float x0 = (float)((si % NCX) * CS), z0 = (float)(((si / NCX) % NCZ) * CS), y0 = (float)((si / (NCX * NCZ)) * CS);
         /* kameraya sirti donuk yuz yonleri GE'ye hic gonderilmez */
         float dx = x0 + 8 - cam.ex, dy = y0 + 8 - cam.ey, dz = z0 + 8 - cam.ez;
-        int on[8] = { dbg == 1 || cam.ex > x0, dbg == 1 || cam.ex < x0 + CS, dbg == 1 || cam.ey > y0, dbg == 1 || cam.ey < y0 + CS, dbg == 1 || cam.ez > z0, dbg == 1 || cam.ez < z0 + CS, 1,
+        int on[8] = { cam.ex > x0, cam.ex < x0 + CS, cam.ey > y0, cam.ey < y0 + CS, cam.ez > z0, cam.ez < z0 + CS, 1,
                       dx * dx + dy * dy + dz * dz < PLANT_DIST * PLANT_DIST }; /* uzaktaki otlar cizilmez */
         sec_matrix(si);
         for (int g = 0; g < 8;) {
@@ -13166,8 +13201,6 @@ static void frame(float dt, float fps) {
     sceGuEnable(GU_FOG);
     if (cur_dim == 3) sceGuFog(1000.0f, 2000.0f, skyc); /* VOID: sis hicbir seyi etkilemeyecek kadar uzakta */
     else sceGuFog(fognear, fogfar, skyc);
-    dbg = (int)(gt / 8.0f) % 4;
-    if (dbg == 3) sceGuDisable(GU_FOG);
     sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
     /* yakin kirpma duzlemi duvara yaklastikca kuculur: kose noktalari bloga giremez (x-ray yok) */
     float clear = eye_clearance(cam.ex, cam.ey, cam.ez);
@@ -13257,13 +13290,6 @@ static void frame(float dt, float fps) {
     if (state == ST_PLAY) draw_devil_screen();
     if (fade_in > 0) rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * clampf(fade_in, 0, 1))));
     if (state == ST_PLAY || state == ST_DEAD) { draw_hud(fps); draw_boss_hud(); draw_founder_hud(); draw_sd_hud(); draw_yt_hud(); draw_devil_hud(); draw_eon_hud(); }
-    if (state == ST_PLAY) { /* TEST bilgisi: mod, uretilemeyen bolum sayisi, mesh bellegi */
-        int bos = 0;
-        for (int i = 0; i < nvis; i++) if (!sec[vlist[i]].built) bos++;
-        char t[64];
-        snprintf(t, sizeof(t), "TEST %d  BOS %d  KB %d", dbg, bos, mesh_bytes / 1024);
-        ptext(8, 40, 2, 0xFF00FFFF, t);
-    }
     if (state == ST_MENU) draw_menu();
     else if (state == ST_INV) draw_inv();
     else if (state == ST_CRAFT) draw_craft();
@@ -13403,11 +13429,12 @@ int main(void) {
         u32 B = pad.Buttons, pr = B & ~prev;
         int selDown = (B & PSP_CTRL_SELECT) != 0;
 
-        /* SELECT: cift tik = menu, basili + kare = at, basili + ucgen = envanter */
+        /* SELECT: cift tik = menu, basili + kare = at, basili + ucgen = envanter, basili + O = blogu sec */
         if (selDown && !selPrev) { selHold = 0; selCombo = 0; }
         if (selDown) {
             selHold += dt;
             if (pr & PSP_CTRL_SQUARE) { if (state == ST_PLAY) drop_hand(); else if (state == ST_INV && invTab == 1) drop_slot(vis_to_slot(invCur)); selCombo = 1; }
+            if ((pr & PSP_CTRL_CIRCLE) && state == ST_PLAY) { pick_block(); selCombo = 1; pr &= ~(u32)PSP_CTRL_CIRCLE; }
             if (pr & PSP_CTRL_TRIANGLE) {
                 if (state == ST_PLAY) { state = ST_INV; invHeld = -1; invTab = mode == 0 ? 0 : 1; build_recipes(0); recCur = 0; }
                 else if (state == ST_INV || state == ST_CRAFT || state == ST_CHEST) state = ST_PLAY;
