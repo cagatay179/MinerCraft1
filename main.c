@@ -10092,7 +10092,7 @@ static void find_visible(void) {
             /* kameraya dogru geri donulmez */
             if ((d == 0 && sx < camsx) || (d == 1 && sx > camsx) || (d == 2 && sy < camsy) ||
                 (d == 3 && sy > camsy) || (d == 4 && sz < camsz) || (d == 5 && sz > camsz)) continue;
-            if (!(mtn && !cur_dim) && e < 6 && !(sec[s].conn[e] & (1 << d))) continue; /* dagda gorunurluk elemesi yok */
+            if (dbg != 2 && !(mtn && !cur_dim) && e < 6 && !(sec[s].conn[e] & (1 << d))) continue; /* dagda gorunurluk elemesi yok */
             int nx = sx + FN[d][0], ny = sy + FN[d][1], nz = sz + FN[d][2];
             if (nx < 0 || ny < 0 || nz < 0 || nx >= NCX || ny >= NSY || nz >= NCZ) continue;
             int n = SIDX(nx, ny, nz), ne = d ^ 1;
@@ -10146,6 +10146,7 @@ static void sec_matrix(int si) {
 /* ---- yakin yuz kirpma ----
  * PSP GE, bir kosesi 4096x4096 cizim alaninin disina tasan ucgeni KIRPMAZ, tamamen ATAR.
  * Dar magarada / duvar dibinde yuzler bu yuzden kayboluyordu. Boyle ucgenleri islemcide kirpariz. */
+static int dbg;               /* TEST: 0 normal, 1 arka yuz elemesi yok, 2 gorunurluk elemesi yok, 3 sis yok */
 static float cur_zn = 0.3f;   /* o karenin yakin duzlemi */
 static int clip_bytes;        /* bu karede display list'ten ayrilan kirpma bellegi */
 #define CLIP_BUDGET (384 * 1024) /* list 1 MB: tasmasin */
@@ -10240,7 +10241,7 @@ static void draw_sec_range(int si, const unsigned short *ix, const VC *v, int fm
 static void draw_terrain(void) {
     drawnSecs = 0;
 #if MC_BACKFACE_CULL
-    sceGuEnable(GU_CULL_FACE);
+    if (dbg != 1) sceGuEnable(GU_CULL_FACE);
 #endif
     for (int i = 0; i < nvis; i++) { /* yakindan uzaga */
         int si = vlist[i];
@@ -10251,7 +10252,7 @@ static void draw_terrain(void) {
         float x0 = (float)((si % NCX) * CS), z0 = (float)(((si / NCX) % NCZ) * CS), y0 = (float)((si / (NCX * NCZ)) * CS);
         /* kameraya sirti donuk yuz yonleri GE'ye hic gonderilmez */
         float dx = x0 + 8 - cam.ex, dy = y0 + 8 - cam.ey, dz = z0 + 8 - cam.ez;
-        int on[8] = { cam.ex > x0, cam.ex < x0 + CS, cam.ey > y0, cam.ey < y0 + CS, cam.ez > z0, cam.ez < z0 + CS, 1,
+        int on[8] = { dbg == 1 || cam.ex > x0, dbg == 1 || cam.ex < x0 + CS, dbg == 1 || cam.ey > y0, dbg == 1 || cam.ey < y0 + CS, dbg == 1 || cam.ez > z0, dbg == 1 || cam.ez < z0 + CS, 1,
                       dx * dx + dy * dy + dz * dz < PLANT_DIST * PLANT_DIST }; /* uzaktaki otlar cizilmez */
         sec_matrix(si);
         for (int g = 0; g < 8;) {
@@ -13165,6 +13166,8 @@ static void frame(float dt, float fps) {
     sceGuEnable(GU_FOG);
     if (cur_dim == 3) sceGuFog(1000.0f, 2000.0f, skyc); /* VOID: sis hicbir seyi etkilemeyecek kadar uzakta */
     else sceGuFog(fognear, fogfar, skyc);
+    dbg = (int)(gt / 8.0f) % 4;
+    if (dbg == 3) sceGuDisable(GU_FOG);
     sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
     /* yakin kirpma duzlemi duvara yaklastikca kuculur: kose noktalari bloga giremez (x-ray yok) */
     float clear = eye_clearance(cam.ex, cam.ey, cam.ez);
@@ -13254,6 +13257,13 @@ static void frame(float dt, float fps) {
     if (state == ST_PLAY) draw_devil_screen();
     if (fade_in > 0) rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(255 * clampf(fade_in, 0, 1))));
     if (state == ST_PLAY || state == ST_DEAD) { draw_hud(fps); draw_boss_hud(); draw_founder_hud(); draw_sd_hud(); draw_yt_hud(); draw_devil_hud(); draw_eon_hud(); }
+    if (state == ST_PLAY) { /* TEST bilgisi: mod, uretilemeyen bolum sayisi, mesh bellegi */
+        int bos = 0;
+        for (int i = 0; i < nvis; i++) if (!sec[vlist[i]].built) bos++;
+        char t[64];
+        snprintf(t, sizeof(t), "TEST %d  BOS %d  KB %d", dbg, bos, mesh_bytes / 1024);
+        ptext(8, 40, 2, 0xFF00FFFF, t);
+    }
     if (state == ST_MENU) draw_menu();
     else if (state == ST_INV) draw_inv();
     else if (state == ST_CRAFT) draw_craft();
