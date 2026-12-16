@@ -2611,12 +2611,28 @@ static void gen_icons(void) {
     swizzle(icons, texwork, ICW, ICH);
 }
 
+/* uzak bloklar icin: her karo tek renk (8x32 piksel, ayni UV'ler kullanilir) */
+#define FLAT_DIST 32.0f
+static u32 __attribute__((aligned(16))) flat_tex[16 * 32];
+static void gen_flat(void) {
+    for (int t = 0; t < T_END; t++) {
+        u32 r = 0, g = 0, b = 0, a = 0;
+        for (int i = 0; i < 256; i++) {
+            u32 c = atlas_lin[((t >> 3) * 16 + i / 16) * ATW + (t & 7) * 16 + i % 16], ca = c >> 24;
+            r += (c & 255) * ca; g += ((c >> 8) & 255) * ca; b += ((c >> 16) & 255) * ca; a += ca;
+        }
+        if (!a) continue;
+        u32 al = a / 256;
+        flat_tex[(t >> 3) * 16 + (t & 7)] = RGBA(r / a, g / a, b / a, al > 127 ? 255 : al);
+    }
+}
 static void gen_tex(void) {
     for (int t = 0; t < T_END; t++)
         for (int y = 0; y < 16; y++)
             for (int x = 0; x < 16; x++)
                 atlas_lin[((t >> 3) * 16 + y) * ATW + (t & 7) * 16 + x] = tile_px(t, x, y);
     swizzle(atlas, atlas_lin, ATW, ATH);
+    gen_flat();
     gen_icons();
     sceKernelDcacheWritebackAll();
 }
@@ -7010,7 +7026,23 @@ static void update_player(float dt, const SceCtrlData *pad, u32 pr) {
     }
 }
 
+#define MOB_LIMIT 8      /* ayni anda en cok canli; biri olmeden yenisi dogmaz */
+#define UNDER_DEPTH 4    /* oyuncu yuzeyin bu kadar altindaysa... */
+#define UNDER_UP 4.0f    /* ...bu kadar (ve daha) yukarisinda canli dogmaz */
+#define MOB_NEAR 4.0f    /* bu kadar yakindaki canli arkada olsa da islenir */
+/* oyuncunun yuzeyden derinligi (agac yaprak / govdesi tavan sayilmaz) */
+static int player_depth(void) {
+    int x = (int)floorf(pl.x), z = (int)floorf(pl.z);
+    if (x < 0 || z < 0 || x >= WX || z >= WZ) return 0;
+    int y = topy[x + WX * z];
+    while (y > 0 && (world[IDX(x, y, z)] == LEAVES || world[IDX(x, y, z)] == LOG || !blocks_light(world[IDX(x, y, z)]))) y--;
+    return y + 1 - (int)floorf(pl.y + 0.1f);
+}
 static void spawn_mob(int type, float x, float y, float z) {
+    int alive = 0;
+    for (int i = 0; i < MAXMOB; i++) alive += mobs[i].alive;
+    if (alive >= MOB_LIMIT) return;
+    if (y - pl.y >= UNDER_UP && player_depth() >= UNDER_DEPTH) return;
     for (int i = 0; i < MAXMOB; i++) if (!mobs[i].alive) {
         memset(&mobs[i], 0, sizeof(Mob));
         mobs[i].alive = 1; mobs[i].type = type; mobs[i].hp = mob_hostile(type) ? 20 : 10;
@@ -7112,6 +7144,7 @@ static void mob_steer(const Mob *m, int i, float *wx, float *wz, int chasing) {
     }
     *wx = *wz = 0;
 }
+static int in_view(float x, float y, float z, float R);
 static void update_mobs(float dt) {
     update_spawners(dt);
     spawnT -= dt;
@@ -7122,6 +7155,7 @@ static void update_mobs(float dt) {
         float dx = pl.x - m->e.x, dz = pl.z - m->e.z, d = sqrtf(dx * dx + dz * dz) + 0.001f;
         if (d > 80) { m->alive = 0; continue; }
         if (d > 48) continue; /* uzaktaki yaratiklar islenmez */
+        if (d > MOB_NEAR && !in_view(m->e.x, m->e.y + 1, m->e.z, 2.0f)) continue; /* bakilmayan yondekiler donuk */
         if (m->hurt > 0) m->hurt -= dt;
         if (m->panic > 0) m->panic -= dt;
         if (m->shorn > 0) m->shorn -= dt;
@@ -10286,7 +10320,18 @@ static void draw_sec_range(int si, const unsigned short *ix, const VC *v, int fm
     }
     draw_range(ix + run, v, fmt, n - run);
 }
+/* normal dunyada (dag bolgesi dahil) uzak bolum duz renk dokuyla cizilir */
+static void lod_bind(int si, int *flat) {
+    float x = (si % NCX) * CS + 8 - cam.ex, y = (si / (NCX * NCZ)) * CS + 8 - cam.ey, z = ((si / NCX) % NCZ) * CS + 8 - cam.ez;
+    float lim = FLAT_DIST + 8.0f;
+    int want = !cur_dim && x * x + y * y + z * z > lim * lim;
+    if (want == *flat) return;
+    *flat = want;
+    if (want) { sceGuTexMode(GU_PSM_8888, 0, 0, 0); sceGuTexImage(0, 8, 32, 16, flat_tex); }
+    else bind_atlas();
+}
 static void draw_terrain(void) {
+    int flat = 0;
     drawnSecs = 0;
 #if MC_BACKFACE_CULL
     sceGuEnable(GU_CULL_FACE);
@@ -10302,6 +10347,7 @@ static void draw_terrain(void) {
         float dx = x0 + 8 - cam.ex, dy = y0 + 8 - cam.ey, dz = z0 + 8 - cam.ez;
         int on[8] = { cam.ex > x0, cam.ex < x0 + CS, cam.ey > y0, cam.ey < y0 + CS, cam.ez > z0, cam.ez < z0 + CS, 1,
                       dx * dx + dy * dy + dz * dz < PLANT_DIST * PLANT_DIST }; /* uzaktaki otlar cizilmez */
+        lod_bind(si, &flat);
         sec_matrix(si);
         for (int g = 0; g < 8;) {
             if (!on[g]) { g++; continue; }
@@ -10311,16 +10357,20 @@ static void draw_terrain(void) {
             g = h;
         }
     }
+    if (flat) bind_atlas();
     sceGuDisable(GU_CULL_FACE);
     sceGumLoadIdentity();
 }
 static void draw_water(void) {
+    int flat = 0;
     for (int i = nvis - 1; i >= 0; i--) { /* uzaktan yakina */
         Sec *s = &sec[vlist[i]];
         if (!s->mem || !s->ntr) continue;
+        lod_bind(vlist[i], &flat);
         sec_matrix(vlist[i]);
         draw_sec_range(vlist[i], s->tri, s->tr, VTW, s->ntr);
     }
+    if (flat) bind_atlas();
     sceGumLoadIdentity();
 }
 
@@ -12665,7 +12715,7 @@ static void yeti_mouth(u8 *W, int ex, int ey, int ez) {
             float t = clampf((float)in / YM_DEPTH, 0, 1);
             /* agiz iceri girdikce saga sola kivrilir ve daralir */
             float mid = (vn2(in * 0.17f + 3, 11) - 0.5f) * 3.2f * clampf(in / 5.0f, 0, 1);
-            float top = YM_H - 0.5f - 4.0f * t + (vn2(x * 0.31f + 17, z * 0.31f + 29) - 0.5f) * 3.0f;
+            float top = YM_H + 1.5f - 5.0f * t + (vn2(x * 0.31f + 17, z * 0.31f + 29) - 0.5f) * 3.0f;
             for (int y = ey - 3; y < WY - 2; y++) {
                 int d = y - ey;
                 u8 *b = &W[IDX(x, y, z)];
@@ -12673,20 +12723,20 @@ static void yeti_mouth(u8 *W, int ex, int ey, int ez) {
                 /* asinmis kaya agzi: tabani genis, ustu yuvarlak, kenarlari duzensiz */
                 float wd = 6.4f - 2.4f * t + (vn2(d * 0.45f + (dx < mid ? 3.0f : 41.0f), in * 0.25f + 7) - 0.5f) * 3.4f;
                 float u = fabsf(dx - mid) / wd, v = d / top;
-                float q = u * u + v * v + (vn3(x * 0.55f, y * 0.55f, z * 0.55f) - 0.5f) * 0.7f;
+                float q = powf(u, 1.3f) + powf(fmaxf(v, 0), 1.35f) /* sivri, ucgene yakin kemer */ + (vn3(x * 0.55f, y * 0.55f, z * 0.55f) - 0.5f) * 0.7f;
                 int open = q < 1.0f || (ax <= 2 && d <= 3); /* orta gecit her zaman acik */
                 if (in >= -4 && open) { *b = AIR; continue; }
                 if (in < 0) { /* cephe: iki olcekli gurultu ile basamakli, cikintili kaya */
                     float bulge = vn2(x * 0.17f + 5, d * 0.21f + 9) * 6.0f + vn2(x * 0.5f + 31, d * 0.5f + 13) * 2.2f - 2.2f
                                   + (ax > 6 ? 1.0f : 0) - d * 0.2f - (ax > 9 ? (ax - 9) * 0.8f : 0);
-                    *b = (-in <= bulge) ? ym_rock(x, y, z) : AIR;
+                    *b = (-in <= bulge && d < 17.0f - abs(dx - 2) * 1.2f) ? ym_rock(x, y, z) : AIR;
                 } else {
-                    float edge = 11.0f + vn2(d * 0.3f, z * 0.3f) * 5.0f, high = 13.0f + vn2(x * 0.25f, z * 0.25f) * 6.0f;
+                    float edge = 11.0f + vn2(d * 0.3f, z * 0.3f) * 5.0f, high = 20.0f - abs(dx - 2) * 1.15f + (vn2(x * 0.35f, z * 0.35f) - 0.5f) * 5.0f;
                     if (*b != AIR && ax < edge && d < high) {
                         /* agzin cevresi: derine gittikce artan kara kaya lekeleri (keskin kenar yok) */
                         int dark = q < 2.0f && vn3(x * 0.3f + 9, y * 0.3f, z * 0.3f) > 0.72f - 0.45f * t;
                         *b = dark ? DARKROCK : ym_rock(x, y, z);
-                    } else if (*b == AIR && in <= 2 && d <= 13) *b = ym_rock(x, y, z); /* cephede delik kalmasin */
+                    } else if (*b == AIR && in <= 2 && d < high) *b = ym_rock(x, y, z); /* cephede delik kalmasin */
                 }
             }
         }
@@ -12750,7 +12800,10 @@ static void mtn_gen(void) {
             }
             { /* magara kosesi: arkada ucurum, iki yanda kaya kollari, onde duz patika */
                 int ax = abs(x - CAVE_X), dz = z - CAVE_Z;
-                if (dz <= 0 && dz > -24 && ax < 20) m = fmaxf(m, 57.0f + (vn2(x * 0.19f + 3, z * 0.19f + 17) - 0.5f) * 11.0f - ax * 0.25f - (ax > 10 ? (ax - 10) * 1.6f : 0) - (dz < -12 ? (-12 - dz) * 1.2f : 0));
+                if (dz <= 0 && dz > -24 && ax < 22) { /* ucgen zirve: tepesi hafif yana kacik, yamaclar kirik; yandaki omuz daha alcak */
+                    float tri = 64.0f - abs(x - CAVE_X - 2) * 1.25f, omuz = 57.0f - abs(x - CAVE_X + 10) * 1.5f;
+                    m = fmaxf(m, fmaxf(tri, omuz) + (vn2(x * 0.23f + 3, z * 0.23f + 17) - 0.5f) * 6.0f + (vn2(x * 0.61f, z * 0.61f) - 0.5f) * 2.5f - (dz < -6 ? (-6 - dz) * 0.9f : 0));
+                }
                 if (dz > 0 && dz <= 14 && ax >= 11 && ax < 19) m = fmaxf(m, 55.0f - dz * 0.8f - (ax - 11) * 0.6f);
                 if (dz > 0 && dz <= 26 && ax < 11) m = 41.0f;
             }
