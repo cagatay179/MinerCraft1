@@ -10051,6 +10051,7 @@ static void draw_inv(void) {
 static unsigned short vlist[NSEC];
 static int nvis, camsx, camsy, camsz;
 
+static int dbg;               /* TEST: 0 normal, 1 arka yuz elemesi yok, 2 gorunurluk elemesi yok, 3 sis yok */
 static int sec_in_range(int sx, int sy, int sz) {
     float x0 = (float)(sx * CS), z0 = (float)(sz * CS);
     float dx = cam.ex < x0 ? x0 - cam.ex : (cam.ex > x0 + CS ? cam.ex - x0 - CS : 0);
@@ -10146,7 +10147,6 @@ static void sec_matrix(int si) {
 /* ---- yakin yuz kirpma ----
  * PSP GE, bir kosesi 4096x4096 cizim alaninin disina tasan ucgeni KIRPMAZ, tamamen ATAR.
  * Dar magarada / duvar dibinde yuzler bu yuzden kayboluyordu. Boyle ucgenleri islemcide kirpariz. */
-static int dbg;               /* TEST: 0 normal, 1 arka yuz elemesi yok, 2 gorunurluk elemesi yok, 3 sis yok */
 static float cur_zn = 0.3f;   /* o karenin yakin duzlemi */
 static int clip_bytes;        /* bu karede display list'ten ayrilan kirpma bellegi */
 #define CLIP_BUDGET (384 * 1024) /* list 1 MB: tasmasin */
