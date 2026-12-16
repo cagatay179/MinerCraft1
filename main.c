@@ -10143,12 +10143,99 @@ static void sec_matrix(int si) {
     sceGumTranslate(&o);
     sceGumScale(&sc);
 }
+/* ---- yakin yuz kirpma ----
+ * PSP GE, bir kosesi 4096x4096 cizim alaninin disina tasan ucgeni KIRPMAZ, tamamen ATAR.
+ * Dar magarada / duvar dibinde yuzler bu yuzden kayboluyordu. Boyle ucgenleri islemcide kirpariz. */
+static float cur_zn = 0.3f;   /* o karenin yakin duzlemi */
+static int clip_bytes;        /* bu karede display list'ten ayrilan kirpma bellegi */
+#define CLIP_BUDGET (384 * 1024) /* list 1 MB: tasmasin */
+typedef struct { float x, y, z, u, v, r, g, b, a; } CV;
+
+static float clip_dist(const CV *p, int k, float ox, float oy, float oz) {
+    float dx = ox + p->x / 256.0f - cam.ex, dy = oy + p->y / 256.0f - cam.ey, dz = oz + p->z / 256.0f - cam.ez;
+    float d = dx * cam.f[0] + dy * cam.f[1] + dz * cam.f[2];
+    if (k == 0) return d - cur_zn;
+    if (k < 3) { float h = dx * cam.r[0] + dz * cam.r[2]; return d * cam.th * 1.5f + (k == 1 ? h : -h); }
+    float w = dx * cam.u[0] + dy * cam.u[1] + dz * cam.u[2];
+    return d * cam.tv * 1.5f + (k == 3 ? w : -w);
+}
+/* 1: GE bu koseyi guvenle isleyemez */
+static int clip_needed(const VC *p, float ox, float oy, float oz) {
+    float dx = ox + p->x / 256.0f - cam.ex, dy = oy + p->y / 256.0f - cam.ey, dz = oz + p->z / 256.0f - cam.ez;
+    float d = dx * cam.f[0] + dy * cam.f[1] + dz * cam.f[2];
+    if (d < cur_zn) return 1;
+    if (fabsf(dx * cam.r[0] + dz * cam.r[2]) > d * cam.th * 6.0f) return 1;
+    return fabsf(dx * cam.u[0] + dy * cam.u[1] + dz * cam.u[2]) > d * cam.tv * 6.0f;
+}
+static void clip_tri(const VC *v, const unsigned short *ix, int fmt, float ox, float oy, float oz) {
+    CV poly[2][10];
+    int n = 3, cur = 0, w4 = (fmt == VTW);
+    for (int i = 0; i < 3; i++) {
+        const VC *s = &v[ix[i]];
+        CV *p = &poly[0][i];
+        p->x = s->x; p->y = s->y; p->z = s->z; p->u = s->u; p->v = s->v;
+        if (w4) { p->r = s->c & 15; p->g = (s->c >> 4) & 15; p->b = (s->c >> 8) & 15; p->a = s->c >> 12; }
+        else { p->r = s->c & 31; p->g = (s->c >> 5) & 63; p->b = s->c >> 11; p->a = 0; }
+    }
+    for (int k = 0; k < 5 && n; k++) {
+        const CV *in = poly[cur];
+        CV *out = poly[cur ^ 1];
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            const CV *a = &in[i], *b = &in[(i + 1) % n];
+            float da = clip_dist(a, k, ox, oy, oz), db = clip_dist(b, k, ox, oy, oz);
+            if (da >= 0) out[m++] = *a;
+            if ((da >= 0) != (db >= 0)) {
+                float t = da / (da - db);
+                const float *fa = &a->x, *fb = &b->x;
+                float *fo = &out[m++].x;
+                for (int j = 0; j < 9; j++) fo[j] = fa[j] + (fb[j] - fa[j]) * t;
+            }
+        }
+        n = m; cur ^= 1;
+    }
+    if (n < 3) return;
+    int cnt = (n - 2) * 3, bytes = cnt * (int)sizeof(VC);
+    if (clip_bytes + bytes > CLIP_BUDGET) return;
+    clip_bytes += bytes;
+    VC *o = (VC *)sceGuGetMemory(bytes);
+    for (int t = 0, q = 0; t < n - 2; t++)
+        for (int c = 0; c < 3; c++, q++) {
+            const CV *p = &poly[cur][c == 0 ? 0 : t + c];
+            int r = (int)(p->r + 0.5f), g = (int)(p->g + 0.5f), b = (int)(p->b + 0.5f), a = (int)(p->a + 0.5f);
+            o[q].u = (unsigned short)(p->u + 0.5f);
+            o[q].v = (unsigned short)(p->v + 0.5f);
+            o[q].c = (unsigned short)(w4 ? (r | (g << 4) | (b << 8) | (a << 12)) : (r | (g << 5) | (b << 11)));
+            o[q].x = (short)lrintf(p->x); o[q].y = (short)lrintf(p->y); o[q].z = (short)lrintf(p->z);
+        }
+    sceGumDrawArray(GU_TRIANGLES, fmt, cnt, 0, o);
+}
 static void draw_range(const unsigned short *ix, const VC *v, int fmt, int n) {
     while (n > 0) {
         int k = n > 65532 ? 65532 : n;
         sceGumDrawArray(GU_TRIANGLES, fmt | GU_INDEX_16BIT, k, ix, v);
         ix += k; n -= k;
     }
+}
+/* kameraya yakin bolumler: sorunsuz ucgenler toplu, tasanlar tek tek kirpilarak cizilir */
+static void draw_sec_range(int si, const unsigned short *ix, const VC *v, int fmt, int n) {
+    float ox = (float)((si % NCX) * CS), oy = (float)((si / (NCX * NCZ)) * CS), oz = (float)(((si / NCX) % NCZ) * CS);
+    float dx = fmaxf(0, fmaxf(ox - cam.ex, cam.ex - ox - CS));
+    float dy = fmaxf(0, fmaxf(oy - cam.ey, cam.ey - oy - CS));
+    float dz = fmaxf(0, fmaxf(oz - cam.ez, cam.ez - oz - CS));
+    if (dx * dx + dy * dy + dz * dz > 9.0f) { draw_range(ix, v, fmt, n); return; }
+    int run = 0;
+    for (int i = 0; i + 2 < n; i += 3) {
+        const VC *a = &v[ix[i]];
+        if (fabsf(ox + a->x / 256.0f - cam.ex) > 3 || fabsf(oy + a->y / 256.0f - cam.ey) > 3 ||
+            fabsf(oz + a->z / 256.0f - cam.ez) > 3) continue;
+        if (!clip_needed(a, ox, oy, oz) && !clip_needed(&v[ix[i + 1]], ox, oy, oz) &&
+            !clip_needed(&v[ix[i + 2]], ox, oy, oz)) continue;
+        draw_range(ix + run, v, fmt, i - run);
+        clip_tri(v, ix + i, fmt, ox, oy, oz);
+        run = i + 3;
+    }
+    draw_range(ix + run, v, fmt, n - run);
 }
 static void draw_terrain(void) {
     drawnSecs = 0;
@@ -10171,7 +10258,7 @@ static void draw_terrain(void) {
             if (!on[g]) { g++; continue; }
             int h = g;
             while (h < 8 && on[h]) h++;
-            if (s->grp[h] > s->grp[g]) draw_range(s->opi + s->grp[g], s->op, VTC, s->grp[h] - s->grp[g]);
+            if (s->grp[h] > s->grp[g]) draw_sec_range(si, s->opi + s->grp[g], s->op, VTC, s->grp[h] - s->grp[g]);
             g = h;
         }
     }
@@ -10183,7 +10270,7 @@ static void draw_water(void) {
         Sec *s = &sec[vlist[i]];
         if (!s->mem || !s->ntr) continue;
         sec_matrix(vlist[i]);
-        draw_range(s->tri, s->tr, VTW, s->ntr);
+        draw_sec_range(vlist[i], s->tri, s->tr, VTW, s->ntr);
     }
     sceGumLoadIdentity();
 }
@@ -13083,6 +13170,7 @@ static void frame(float dt, float fps) {
     float clear = eye_clearance(cam.ex, cam.ey, cam.ez);
     float znear = clampf(clear * 0.9f / sqrtf(1 + cam.th * cam.th + cam.tv * cam.tv), 0.05f, 0.3f);
     sceGumPerspective(fovy, 16.0f / 9.0f, znear, 300.0f);
+    cur_zn = znear; clip_bytes = 0;
     sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity();
     float shp = 0, shy = 0;
     if (state == ST_PLAY && !cur_dim && !mtn && cave.on && cave.state == 1 && cave.t > 0.9f) { /* kapi acilirken sarsinti */
