@@ -5983,7 +5983,7 @@ static int load_world(void) {
     memset(&fin, 0, sizeof(fin)); memset(&dev, 0, sizeof(dev)); void_t = 0;
     cur_dim = (v4 && cave.on && edim == 1 && (!void_done || reborn)) ? 1 : ((v5 && edim == 2) ? 2 : ((v5 && void_done && edim == 3) ? 3 : ((v5 && edim == 4 && worlds[3][0] == BEDROCK) ? 4 : 0)));
     zov_on = v5 && zs.zov_on && inb(zs.zov_x, zs.zov_y, zs.zov_z); zov_x = zs.zov_x; zov_y = zs.zov_y; zov_z = zs.zov_z;
-    { int ext_ok = worlds[4][0] == BEDROCK && worlds[4][IDX(1, 0, 0)] == ICE; /* arenali surum */
+    { int ext_ok = worlds[4][0] == BEDROCK && worlds[4][IDX(1, 0, 0)] == DARKROCK; /* arenali surum */
       if (!ext_ok) memset(worlds[4], 0, NW);
       ext_bad = v5 && (ex.dim & 256) != 0 && !ext_ok;
       mtn = v5 && (ex.dim & 256) != 0 && ext_ok; } /* dag bolgesinde kaydedildiyse orada baslar */
@@ -10113,7 +10113,14 @@ static void stream_sections(void) {
         int now = full_build || (s->urgent && urgent < 8);
         if (!now && built > 0 && sceKernelGetSystemTimeWide() - t0 > (u64)(s->built ? BUDGET_UPD_US : BUDGET_NEW_US)) continue;
         if (s->urgent) urgent++;
-        if (!build_sec(vlist[i])) { oom = 1; break; }
+        int ok = build_sec(vlist[i]);
+        if (!ok) { /* bellek doldu: once gorunmeyenleri, sonra en uzaktakileri bosalt; yakin bolum bos kalmasin */
+            for (int k = 0; k < NSEC; k++) if (sec[k].mem && sec[k].seen != gt) free_sec(&sec[k]);
+            ok = build_sec(vlist[i]);
+            for (int k = nvis - 1; !ok && k > i; k--)
+                if (sec[vlist[k]].mem) { free_sec(&sec[vlist[k]]); ok = build_sec(vlist[i]); }
+        }
+        if (!ok) { oom = 1; break; }
         built++;
     }
     full_build = 0;
@@ -11851,7 +11858,7 @@ static int yt_ri[48]; static u8 yt_rb[48];
 static void yt_reset(void) { memset(&yt, 0, sizeof(yt)); memset(ysn, 0, sizeof(ysn)); memset(ybl, 0, sizeof(ybl)); memset(yic, 0, sizeof(yic)); ytn = 0; }
 static void yt_scan(void) { /* arena koordinatlari dag bolgesi dizisinin y = 0 satirindan okunur */
     u8 *W = worlds[4];
-    yt.scanned = 1; yt.ok = W[IDX(1, 0, 0)] == ICE;
+    yt.scanned = 1; yt.ok = W[IDX(1, 0, 0)] == DARKROCK;
     if (!yt.ok) return;
     yt.ax = W[IDX(2, 0, 0)] * 16 + W[IDX(3, 0, 0)]; yt.az = W[IDX(4, 0, 0)] * 16 + W[IDX(5, 0, 0)];
     yt.col = W[IDX(6, 0, 0)] == GLOW; yt.hy = W[IDX(7, 0, 0)] * 16 + W[IDX(8, 0, 0)];
@@ -12334,6 +12341,40 @@ static void mtn_carve(u8 *W, float cx, float cy, float cz, float r) { /* kure se
                 W[IDX(x, y, z)] = AIR;
             }
 }
+/* dag haritasi: ornek resimden (ust = kuzey), 32x32 yukseklik */
+static const u8 MTN_MAP[32 * 32] = {
+    43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,45,48,48,50,53,57,58,58,58,56,54,50,43,
+    43,43,43,43,43,43,43,43,43,52,56,57,58,57,56,56,56,57,57,56,54,54,57,58,58,58,58,58,58,58,57,45,
+    43,43,42,40,41,43,43,43,49,57,58,58,58,58,58,57,52,47,43,43,43,43,43,49,57,58,58,58,58,58,58,52,
+    43,43,41,46,37,42,43,43,43,53,56,56,54,51,48,44,43,43,40,39,39,39,39,39,49,58,58,58,58,58,58,55,
+    43,43,40,55,42,42,43,43,43,43,43,43,43,43,43,43,41,38,37,37,37,37,37,37,37,54,58,58,58,58,58,54,
+    43,42,49,51,39,43,43,43,43,43,43,43,43,43,41,38,37,37,45,52,55,48,39,37,37,43,56,58,58,58,58,52,
+    43,42,41,40,43,43,43,43,43,43,43,43,42,39,37,37,43,54,58,58,58,58,55,42,37,38,44,56,58,58,58,50,
+    43,43,41,44,43,43,43,43,42,40,40,39,37,37,39,49,57,56,49,38,37,52,58,56,40,37,42,45,56,58,58,47,
+    43,46,47,48,43,43,43,40,37,38,46,51,54,54,57,53,46,37,37,37,37,39,57,58,42,37,42,43,44,56,58,47,
+    46,48,48,48,43,43,40,37,40,56,58,58,58,58,51,37,37,37,48,52,43,37,57,52,37,37,41,43,43,52,58,54,
+    48,48,48,47,43,40,37,40,55,58,58,58,58,58,52,37,37,53,57,56,37,51,58,44,37,37,40,43,43,51,58,58,
+    48,48,48,44,40,37,45,56,58,58,58,58,58,58,57,45,37,53,57,51,48,58,58,37,37,37,38,43,43,51,58,58,
+    48,48,46,41,37,47,57,58,58,58,58,58,58,58,58,57,39,48,57,47,49,57,58,39,37,37,37,40,43,50,58,52,
+    48,46,42,37,43,57,58,58,58,58,58,58,58,58,58,58,50,41,57,51,37,46,57,48,37,37,37,37,41,44,48,43,
+    43,43,39,37,53,58,58,58,58,58,58,58,58,58,58,58,45,44,57,52,37,37,53,55,37,37,37,37,38,42,43,43,
+    43,42,37,37,56,58,58,58,58,58,58,58,58,58,58,58,45,49,57,57,47,37,50,58,42,37,37,37,37,39,43,43,
+    43,40,37,37,52,58,58,58,58,58,58,58,58,58,58,58,40,54,57,57,49,37,52,57,40,37,37,37,37,38,43,43,
+    43,39,37,37,47,58,58,58,58,58,58,58,58,58,58,58,37,57,57,56,42,42,57,53,37,37,37,37,37,39,43,43,
+    43,39,37,37,42,58,58,58,58,58,58,58,58,58,58,58,37,57,55,41,37,52,58,47,37,37,37,37,37,42,43,43,
+    43,40,37,37,37,52,58,58,58,58,58,58,58,58,58,58,37,52,47,37,50,58,57,38,37,37,37,37,39,43,43,43,
+    43,40,37,37,37,45,57,58,58,58,58,58,58,58,58,58,47,37,37,46,58,57,45,37,37,37,37,38,42,43,43,43,
+    43,42,37,37,37,37,45,55,58,58,58,58,58,58,58,58,58,57,56,58,54,43,37,37,37,37,38,42,43,43,43,43,
+    43,43,39,37,37,37,37,37,47,56,58,58,58,58,58,58,58,58,58,52,37,37,37,37,37,38,42,43,43,43,43,43,
+    50,43,42,37,37,37,37,37,37,37,47,57,58,58,58,58,58,57,49,37,37,37,37,37,37,42,43,43,51,55,43,43,
+    57,46,43,39,37,37,37,37,37,37,37,46,56,58,58,58,57,45,37,37,37,37,37,37,40,43,43,44,57,57,44,43,
+    58,52,43,42,37,37,37,37,37,37,37,37,38,45,47,47,40,37,37,37,37,37,37,37,42,43,46,54,58,58,48,43,
+    58,57,46,43,40,37,37,37,37,37,37,37,37,37,37,37,37,37,37,37,37,37,37,39,43,49,57,58,58,58,52,43,
+    58,58,58,54,42,38,37,37,37,39,41,40,38,37,37,37,37,37,37,37,37,37,39,42,50,57,58,58,58,58,55,43,
+    58,58,58,58,43,41,39,40,43,51,57,49,43,42,42,41,40,39,38,38,40,42,43,48,58,58,58,58,58,58,53,43,
+    46,56,57,58,43,43,43,44,55,58,58,58,56,44,43,43,43,43,43,43,43,43,46,57,58,58,58,58,58,56,44,43,
+    43,43,43,43,43,43,43,44,46,49,49,45,43,43,43,43,43,43,43,43,43,43,56,58,55,54,57,58,55,47,43,43,
+    43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,47,54,46,43,43,44,44,43,43,43,43};
 static void mtn_gen(void) {
     static short H[WX * WZ]; static float Hs[WX];
     u8 *W = worlds[4];
@@ -12347,16 +12388,13 @@ static void mtn_gen(void) {
     for (int z = 0; z < WZ; z++) /* yukseklik haritasi */
         for (int x = 0; x < WX; x++) {
             float j = (float)(WZ - MT_OV - z); /* kesisme seridinin kuzeyindeki uzaklik */
-            float rg = fbm2(x * 0.021f + 811, z * 0.021f + 523);
-            float ridge = clampf((rg - 0.30f) * 2.1f, 0, 1); ridge = powf(ridge, 1.25f);
-            float spike = vn2(x * 0.09f + 44, z * 0.09f + 91);
-            float m = 31 + 27 * ridge + spike * 4.0f * ridge; /* 31..62: vadiler ve cok yuksek tepeler */
-            float edge = fminf(fminf((float)x, (float)(WX - 1 - x)), (float)z);
-            float wall = sm(clampf(1.0f - edge / 14.0f, 0, 1));
-            m = lerp(m, 56 + spike * 5.0f, wall); /* batida, doguda ve kuzeyde yuksek dag duvari */
+            float gx = x * 31.0f / (WX - 1), gz = z * 31.0f / (WZ - 1);
+            int ix = (int)gx, iz = (int)gz, jx = ix < 31 ? ix + 1 : 31, jz = iz < 31 ? iz + 1 : 31;
+            float fx = gx - ix, fz = gz - iz;
+            float m = lerp(lerp(MTN_MAP[iz * 32 + ix], MTN_MAP[iz * 32 + jx], fx), lerp(MTN_MAP[jz * 32 + ix], MTN_MAP[jz * 32 + jx], fx), fz);
+            m += (fbm2(x * 0.06f + 811, z * 0.06f + 523) - 0.5f) * 8.0f + (vn2(x * 0.11f + 44, z * 0.11f + 91) - 0.5f) * 3.0f; /* kayalik puruzler */
             float s = sm(clampf(j / 30.0f, 0, 1)), h = lerp(Hs[x], m, s);
             if (h > WY - 3) h = WY - 3;
-            if (h < 35 && vn2(x * 0.07f + 1, z * 0.07f + 2) <= 0.45f) h = 35; /* vadi tabani: yalnizca kimi yerlerde donmus gol, digerleri cayir */
             if (h < 14) h = 14;
             H[x + WX * z] = (short)h;
         }
@@ -12378,7 +12416,7 @@ static void mtn_gen(void) {
                 else { top = SNOW; sub = STONE; topn = 2; }                    /* kar */
             } else if (h >= 40) {
                 if (sl < 3 && vn2(x * 0.12f + 5, z * 0.12f + 8) > 0.55f) { top = SNOW; sub = STONE; topn = 2; } /* kar lekeleri */
-            } else if (h >= 35 && sl < 3) { top = GRASS; sub = DIRT; topn = 4; }  /* vadi cimi */
+            }
             W[IDX(x, 0, z)] = BEDROCK;
             for (int y = 1; y <= h; y++) {
                 u8 b = STONE;
@@ -12389,23 +12427,6 @@ static void mtn_gen(void) {
                 }
                 W[IDX(x, y, z)] = b;
             }
-            if (h < 35) { /* donmus gol: altinda su, ustunde buz */
-                for (int y = h + 1; y <= 33; y++) W[IDX(x, y, z)] = WATER;
-                W[IDX(x, 34, z)] = ICE;
-            }
-            if (top == GRASS && sl <= 1 && h < 41 && x > 5 && x < WX - 6 && z > 5 && z < WZ - MT_OV - 8 && hf(x, 7, z) < 0.012f) { /* ladin */
-                static const int LR[5] = {2, 2, 1, 1, 0};
-                int th = 5 + (int)(hsh(x, 3, z) % 3u), hy = h + 1;
-                for (int k = 0; k < th; k++) W[IDX(x, hy + k, z)] = LOG;
-                for (int l = 0; l < 5; l++) {
-                    int yy = hy + th - 3 + l, r = LR[l];
-                    for (int dz = -r; dz <= r; dz++)
-                        for (int dx = -r; dx <= r; dx++) {
-                            if (r == 2 && abs(dx) == 2 && abs(dz) == 2) continue;
-                            if (yy < WY - 1 && W[IDX(x + dx, yy, z + dz)] == AIR) W[IDX(x + dx, yy, z + dz)] = LEAVES;
-                        }
-                }
-            }
         }
     /* ---- buz magarasi: yamactan girilen kivrimli, asagi inen tunel; sonunda dagin icinde sarkitli buz salonu ---- */
     int hx = 96, hz = 96, bestm = -1;
@@ -12415,17 +12436,15 @@ static void mtn_gen(void) {
         if (mn > bestm) { bestm = mn; hx = x0; hz = z0; }
         if (mn >= 50) { hx = x0; hz = z0; break; }
     }
-    int ex = hx, ez = hz + 50; /* giris: salondan 40-75 blok uzakta, 42-54 yukseklikte bir yamac */
-    for (int tr = 0; tr < 600; tr++) {
-        float a2 = rndf() * 2 * PI, d = 40.0f + rndf() * 35.0f;
-        int x0 = hx + (int)(cosf(a2) * d), z0 = hz + (int)(sinf(a2) * d);
-        if (x0 < 10 || x0 >= WX - 10 || z0 < 10 || z0 >= WZ - MT_OV - 12) continue;
-        int h0 = H[x0 + WX * z0];
-        if (h0 >= 42 && h0 <= 54) { ex = x0; ez = z0; break; }
-    }
+    int ex = hx, ez = hz + 16; /* giris: salonun guneyinde, dagin yamacinda */
+    while (ez < WZ - MT_OV - 36 && H[ex + WX * ez] > 46) ez++;
+    int ey = H[ex + WX * ez];
+    if (ey < 40) ey = 40;
+    if (ey > 48) ey = 48;
+    ey++; /* girisin ayak hizasi */
     const float hallY = 37.0f;
     int steps = (int)(sqrtf((float)((hx - ex) * (hx - ex) + (hz - ez) * (hz - ez))) / 1.4f) + 1;
-    float sx = (float)ex, sz = (float)ez, sy = H[ex + WX * ez] + 1.5f, px = sx, py = sy, pz = sz, cy = sy;
+    float sx = (float)ex, sz = (float)(ez - 6), sy = ey + 1.5f, px = sx, py = sy, pz = sz, cy = sy;
     for (int i = 0; i <= steps; i++) {
         float u = (float)i / steps, ease = u * u * (3 - 2 * u), wig = sinf(u * 7.0f) * 5.0f * sinf(u * PI);
         float dx = hx - sx, dz = hz - sz, dd = sqrtf(dx * dx + dz * dz) + 0.001f;
@@ -12439,6 +12458,18 @@ static void mtn_gen(void) {
         mtn_carve(W, px, py, pz, 2.4f + vn2(i * 0.3f + 50, 7) * 0.9f);
     }
     for (float yy = cy; yy > hallY + 0.5f || yy < hallY - 0.5f; yy += (yy > hallY ? -1.0f : 1.0f)) mtn_carve(W, (float)hx, yy, (float)hz, 2.6f); /* salona dikey baglanti */
+    for (int z = ez - 7; z <= ez + 7; z++) /* magara agzi: kaya kemer, koyu cerceve, onunde duzluk */
+        for (int x = ex - 6; x <= ex + 6; x++) {
+            int ax = abs(x - ex);
+            for (int y = ey - 4; y < WY - 2; y++) {
+                int d = y - ey; u8 *b = &W[IDX(x, y, z)];
+                int door = d >= 0 && d <= 4 && ax <= 3 && !(d == 4 && ax >= 2) && !(d == 3 && ax == 3);
+                if (d < 0) { if (*b == AIR) *b = STONE; }
+                else if (z > ez || door) *b = AIR;
+                else if (d <= 7 - ax / 2) *b = (z == ez && ax <= 4 && d <= 5) ? DARKROCK : STONE;
+            }
+        }
+    W[IDX(ex - 4, ey + 2, ez)] = GLOW; W[IDX(ex + 4, ey + 2, ez)] = GLOW;
     px = (float)hx; pz = (float)hz; py = hallY;
     for (int dz = -10; dz <= 10; dz++) /* buz salonu */
         for (int dy = -6; dy <= 6; dy++)
@@ -12483,7 +12514,7 @@ static void mtn_gen(void) {
         for (int z = az - YT_R - 1; z <= az - YT_R + 1; z++) /* oda ile arena arasi: duvara kadar koridor */
             for (int x = ax - 3; x <= ax + 3; x++) for (int y = YT_FLOORY + 1; y <= YT_FLOORY + 5; y++) W[IDX(x, y, z)] = AIR;
         for (int x = ax - 3; x <= ax + 3; x++) for (int y = YT_FLOORY + 1; y <= YT_FLOORY + 5; y++) W[IDX(x, y, az - YT_R - 2)] = DARKROCK; /* patlayacak duvar */
-        W[IDX(1, 0, 0)] = ICE; /* surum isareti + arena koordinatlari (4 bit sayilar blok kimligi olarak) */
+        W[IDX(1, 0, 0)] = DARKROCK; /* surum isareti + arena koordinatlari (4 bit sayilar blok kimligi olarak) */
         W[IDX(2, 0, 0)] = (u8)(ax >> 4); W[IDX(3, 0, 0)] = (u8)(ax & 15); W[IDX(4, 0, 0)] = (u8)(az >> 4); W[IDX(5, 0, 0)] = (u8)(az & 15);
         W[IDX(6, 0, 0)] = AIR; W[IDX(7, 0, 0)] = (u8)(hy >> 4); W[IDX(8, 0, 0)] = (u8)(hy & 15);
     }
@@ -12512,7 +12543,7 @@ static void mtn_sync(int to) { /* ortak MT_OV satirlik seridi iki harita arasind
 }
 static void mtn_cross(int to) { /* to = 1: yeryuzunden dag bolgesine, 0: geri */
     fall_land_all();
-    if (to && (worlds[4][0] != BEDROCK || worlds[4][IDX(1, 0, 0)] != ICE)) mtn_gen(); /* arenasiz eski surum de yeniden uretilir */
+    if (to && (worlds[4][0] != BEDROCK || worlds[4][IDX(1, 0, 0)] != DARKROCK)) mtn_gen(); /* arenasiz eski surum de yeniden uretilir */
     mtn_sync(to);
     mtn = to; set_dim(0);
     pl.z += to ? (float)(WZ - MT_OV) : -(float)(WZ - MT_OV);
