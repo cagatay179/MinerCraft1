@@ -10,7 +10,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: pspdev/pspdev:latest
+    container: ghcr.io/pspdev/pspdev:latest 
 
     steps:
       - name: Kodu al
