@@ -12033,6 +12033,7 @@ typedef struct {
     int state, atk, ph, hit, phase2, club, nthrow, nmax, nswing, last, scanned, ok, ax, az, hy, col, coll, aim, nrest, cst, pass;
     float x, y, z, yaw, hp, t, at, cool, hurt, shk, walk, mv, mvT, lean, beatT, jaw, phone, hold, wait, collT, glideT, sw, tailt;
     float cx, cy, cz, sx, sz, tx, tz, cT, cspin, cdur;
+    int miss; /* iskalanan cekic vurusu */
     int angry; /* kardan adamlari yok edildi: hucum edip sopayla vuracak */
 } Yeti;
 static Yeti yt;
@@ -12082,14 +12083,11 @@ static void yt_limb(float sf, float sh, float ss, float hf, float hh, float hs, 
     yt_add(hf, hh, hs, t * 1.6f, t * 1.5f, t * 1.6f, 0, 0, 150, 166, 190, 4); /* yumruk */
     for (int k = -1; k <= 1; k++) yt_add(hf + t * 1.65f, hh - t * 0.4f, hs + k * t, t * 0.35f, t * 0.45f, t * 0.32f, 0, 0, 74, 84, 104, 4); /* parmaklar */
 }
-static void yt_clubdraw(float hf, float hh, float hs, float phi) { /* elden cikan sopa: phi = yukari 90, one 0, one-asagi negatif */
-    for (int k = 4; k <= 6; k += 2) for (int sg = -1; sg <= 1; sg += 2) /* sopanin ucunda buz dikenleri */
-        yt_add(hf + cosf(phi) * k * 0.55f, hh + sinf(phi) * k * 0.55f, hs + sg * 0.62f, 0.13f, 0.13f, 0.2f, 0, 0, 150, 220, 250, 4);
-    yt_add(hf + cosf(phi) * 0.3f, hh + sinf(phi) * 0.3f, hs, 0.31f, 0.31f, 0.31f, 0, 0, 62, 44, 34, 4); /* deri sargi */
-    for (int i = 0; i <= 6; i++) {
-        float u = i * 0.55f, th = 0.26f + (i > 3 ? (i - 3) * 0.09f : 0);
-        yt_add(hf + cosf(phi) * u, hh + sinf(phi) * u, hs, th, th, th, 0, 0, i > 4 ? 150 : 120, i > 4 ? 120 : 84, i > 4 ? 80 : 52, 4);
-    }
+static void yt_clubdraw(float hf, float hh, float hs, float phi) { /* cekic: phi = yukari 90, one 0 */
+    for (int i = 0; i <= 5; i++) { float u = i * 0.55f; yt_add(hf + cosf(phi) * u, hh + sinf(phi) * u, hs, 0.22f, 0.22f, 0.22f, 0, 0, 120, 84, 52, 4); }
+    float tf = hf + cosf(phi) * 3.2f, th = hh + sinf(phi) * 3.2f;
+    yt_add(tf, th, hs, 0.6f, 0.6f, 1.15f, 0, 0, 110, 114, 124, 4); /* tas bas */
+    for (int sg = -1; sg <= 1; sg += 2) yt_add(tf, th, hs + sg * 1.2f, 0.68f, 0.68f, 0.14f, 0, 0, 60, 62, 70, 4); /* demir kapak */
 }
 static void yt_detail(float body, float lean, float hf, float hh) { /* boynuz, burun, kas yapisi, tuy tutamlari */
     for (int sg = -1; sg <= 1; sg += 2) {
@@ -12142,9 +12140,10 @@ static void yt_calc(void) {
         float u = (yt.sw + 1.0f) * 0.5f;
         rh_f = lerp(-0.5f, 3.9f, u); rh_h = lerp(7.8f, 0.7f, u); rh_s = 1.5f; phi = lerp(108.0f, -50.0f, u) * PI / 180.0f;
         lh_f = 1.2f + lean; lh_h = 3.6f; lh_s = -1.5f;
+        if (yt.atk == 1) { rh_f = lerp(-0.3f, 3.0f, u); rh_h = lerp(8.2f, 3.5f, u); phi = lerp(105.0f, -30.0f, u) * PI / 180.0f; }
     }
     if (yt.atk == 5 && yt.ph == 1) { rh_f = 0.2f; rh_h = 7.6f; rh_s = 1.8f; phi = 115.0f * PI / 180.0f; } /* kosarken sopa havada */
-    if (yt.atk == 3 && yt.phone > 0) { /* telefon: sol el kulakta */
+    if ((yt.atk == 3 || yt.atk == 6) && yt.phone > 0) { /* telefon: sol el kulakta */
         lh_f = lerp(1.5f, 1.0f + lean, yt.phone); lh_h = lerp(0.8f, 6.3f, yt.phone); lh_s = lerp(-1.8f, -0.8f, yt.phone);
     }
     if (yt.atk == 4) { /* bumerang */
@@ -12156,7 +12155,7 @@ static void yt_calc(void) {
     yt_limb(lean + 0.2f, sh, 1.95f, rh_f, rh_h, rh_s, 0.34f, FR - 8, FG - 6, FB - 2);
     yt_limb(lean + 0.2f, sh, -1.95f, lh_f, lh_h, lh_s, 0.34f, FR - 8, FG - 6, FB - 2);
     if (showclub) yt_clubdraw(rh_f, rh_h, rh_s, phi);
-    if (yt.atk == 3 && yt.phone > 0.3f) { /* telefon: kulakta */
+    if ((yt.atk == 3 || yt.atk == 6) && yt.phone > 0.3f) { /* telefon: kulakta */
         yt_add(lh_f + 0.15f, lh_h + 0.15f, lh_s + 0.05f, 0.1f, 0.38f, 0.2f, 0, 0, 26, 28, 34, 4);
         yt_add(lh_f + 0.26f, lh_h + 0.15f, lh_s + 0.05f, 0.02f, 0.3f, 0.15f, 0, 0, 120, 220, 255, 4);
     }
@@ -12187,7 +12186,7 @@ static void yt_dmg(float dmg, int aim) {
     if (aim >= 0 && aim < YT_NSN) { if (ysn[aim].on) { ysn[aim].hp -= dmg; if (ysn[aim].hp <= 0) {
             yt_snow_die(&ysn[aim]);
             int left = 0; for (int i = 0; i < YT_NSN; i++) left += ysn[i].on;
-            if (!left && yt.state == YT_FIGHT && !yt.angry) { yt.angry = 1; snd(SN_ROAR, 1.0f, 0.8f); yt.shk = 1.0f; sayw("YETI SINIRLENDI!"); }
+            (void)left;
         } } return; }
     if (yt.state != YT_FIGHT) return;
     if (yt.hold > 0) dmg *= 1.4f; /* eli havadayken acik */
@@ -12200,7 +12199,7 @@ static void yt_dmg(float dmg, int aim) {
         snd(SN_ROAR, 1.0f, 0.8f); snd(SN_RUMBLE, 1.0f, 0.5f);
         return;
     }
-    if (!yt.phase2 && yt.hp <= YT_HP * 0.5f) { yt.phase2 = 1; yt.atk = 0; yt.cool = 1.6f; yt.beatT = 1.6f; yt.shk = 1.0f; snd(SN_ROAR, 1.0f, 1.3f); yt.club = 1; }
+    if (!yt.phase2 && yt.hp <= YT_HP * 0.5f) { yt.phase2 = 1; if (yt.atk != 6) yt.atk = 0; yt.cool = 1.6f; yt.beatT = 1.6f; yt.shk = 1.0f; snd(SN_ROAR, 1.0f, 1.3f); yt.club = 1; }
 }
 static void yt_hit(float dmg) { yt_dmg(dmg, yt.aim); }
 static void yt_arrow(Arrow *a) {
@@ -12303,14 +12302,13 @@ static void yt_walk(float ang, float spd, float dt) {
     if (yt.state == YT_EMERGE || d < YT_R - 3.5f) { yt.x = nx; yt.z = nz; }
     yt.walk += dt * spd * 0.9f; yt.mvT = fminf(1.6f, spd / 4.5f);
 }
-static void yt_pick(float pd) {
-    float r = rndf(); int a;
-    if (pd < 9.0f) a = r < 0.45f ? 1 : (r < 0.7f ? 2 : (r < 0.88f ? 4 : 3));
-    else a = r < 0.3f ? 4 : (r < 0.55f ? 3 : (r < 0.8f ? 2 : 1));
-    if (a == yt.last && rndf() < 0.6f) a = (a % 4) + 1;
-    yt.atk = yt.last = a; yt.at = 0; yt.ph = 0; yt.hit = 0; yt.nswing = 0; yt.nthrow = 0;
-    yt.nmax = a == 1 ? (yt.phase2 ? 5 : 3) : (a == 4 ? (yt.phase2 ? 4 : 2) : (a == 3 ? (yt.phase2 ? 5 : 3) : 1));
-    yt.sw = -1.0f; yt.phone = 0;
+static void yt_pick(void) { yt.atk = 1; yt.at = 0; yt.ph = 0; yt.hit = 0; yt.sw = -1.0f; yt.phone = 0; }
+static int yt_goto(float tx, float tz, float spd, float dt) { /* arena siniri olmadan yuru (magaraya gidis) */
+    float dx = tx - yt.x, dz = tz - yt.z, d = sqrtf(dx * dx + dz * dz), a = atan2f(dz, dx), m = spd * dt;
+    if (d <= m) { yt.x = tx; yt.z = tz; return 1; }
+    yt.yaw = sd_turn(yt.yaw, a, 8.0f * dt);
+    yt.x += cosf(a) * m; yt.z += sinf(a) * m; yt.walk += dt * spd * 0.9f; yt.mvT = 1.4f;
+    return 0;
 }
 static void yt_update(float dt) {
     if (yt.hurt > 0) yt.hurt -= dt;
@@ -12407,23 +12405,43 @@ static void yt_update(float dt) {
             yt.yaw = sd_turn(yt.yaw, pa, 3.2f * dt);
             if (yt.cool > 0.7f || pd > 8.0f) { if (pd > 7.0f) yt_walk(pa, (pd > 16.0f ? 8.0f : 5.8f) * rage, dt); tLean = pd > 7.0f ? 0.7f : 0.2f; }
             if (yt.cool > 0 && yt.cool < 0.9f && yt.beatT <= 0 && rndf() < dt * 1.5f) { yt.beatT = 0.8f; snd_at(SN_BOOM, yt.x, yt.y + 3.0f, yt.z, 0.7f, 1.1f); }
-            if (yt.cool <= 0 && yt.beatT <= 0) yt_pick(pd);
-        } else if (yt.atk == 1) { /* SOPA SAVURMA */
+            if (yt.cool <= 0 && yt.beatT <= 0) yt_pick();
+        } else if (yt.atk == 1) { /* CEKIC: kovala, kafaya indir */
             yt.at += dt; tLean = 0.3f;
-            float wind = yt.phase2 ? 0.4f : 0.55f;
-            if (yt.ph == 0) { yt.yaw = sd_turn(yt.yaw, pa, 5.0f * dt); if (pd > 4.3f) yt_walk(pa, 7.5f * rage, dt); if (pd <= 4.3f || yt.at > 3.0f) { yt.ph = 1; yt.at = 0; yt.hit = 0; } }
-            else if (yt.ph == 1) { if (yt.at < wind * 0.6f) yt.yaw = sd_turn(yt.yaw, pa, 7.0f * dt); yt.sw = -sm(clampf(yt.at / wind, 0, 1)); if (yt.at >= wind) { yt.ph = 2; yt.at = 0; snd_at(SN_CLOTH, yt.x, yt.y + 4.0f, yt.z, 1.0f, 0.5f); } }
+            float wind = yt.phase2 ? 0.6f : 0.75f;
+            float fx = cosf(yt.yaw), fz = sinf(yt.yaw);
+            if (yt.ph == 0) { yt.yaw = sd_turn(yt.yaw, pa, 5.0f * dt); yt.sw = -1.0f; if (pd > 4.8f) yt_walk(pa, 7.5f * rage, dt); if (pd <= 4.8f || yt.at > 4.0f) { yt.ph = 1; yt.at = 0; yt.hit = 0; } }
+            else if (yt.ph == 1) { if (yt.at < wind * 0.6f) yt.yaw = sd_turn(yt.yaw, pa, 6.0f * dt); yt.sw = -1.0f; if (yt.at >= wind) { yt.ph = 2; yt.at = 0; snd_at(SN_CLOTH, yt.x, yt.y + 4.0f, yt.z, 1.0f, 0.5f); } }
             else if (yt.ph == 2) {
                 yt.sw = -1.0f + 2.0f * sm(clampf(yt.at / 0.18f, 0, 1));
-                if (!yt.hit && yt.at >= 0.08f) {
-                    float fx = cosf(yt.yaw), fz = sinf(yt.yaw), d = pd;
-                    if (d < 5.2f && (pdx * fx + pdz * fz) / d > 0.15f && fabsf(pl.y - yt.y) < 3.0f) { sd_hurt_player(6.0f, fx * 9.0f, fz * 9.0f); yt.hit = 1; snd_at(SN_HIT, pl.x, pl.y, pl.z, 1.0f, 0.55f); }
+                if (yt.at >= 0.18f) {
+                    float ix = yt.x + fx * 4.8f, iz = yt.z + fz * 4.8f, dx = pl.x - ix, dz = pl.z - iz;
+                    if (dx * dx + dz * dz < 1.9f * 1.9f && fabsf(pl.y - yt.y) < 3.0f) { sd_hurt_player(8.0f, fx * 6.0f, fz * 6.0f); yt.hit = 1; snd_at(SN_HIT, pl.x, pl.y, pl.z, 1.0f, 0.45f); }
+                    else yt.miss++;
+                    yt.ph = 3; yt.at = 0; yt.shk = 1.0f; snd_at(SN_BOOM, ix, yt.y, iz, 0.9f, 1.0f);
                 }
-                if (yt.at >= 0.18f) { yt.ph = 3; yt.at = 0; yt.shk = fmaxf(yt.shk, 0.3f); snd_at(SN_BOOM, yt.x + cosf(yt.yaw) * 3.5f, yt.y, yt.z + sinf(yt.yaw) * 3.5f, 0.7f, 1.2f); }
             } else {
-                yt.sw = 1.0f; if (pd > 4.0f) yt_walk(pa, 5.0f, dt);
-                if (yt.at >= (yt.phase2 ? 0.2f : 0.35f)) { yt.nswing++; if (yt.nswing < yt.nmax) { yt.ph = 1; yt.at = 0; yt.hit = 0; } else { yt.atk = 0; yt.cool = yt.phase2 ? 0.9f : 1.6f; } }
+                yt.sw = 1.0f;
+                if (yt.at >= (yt.phase2 ? 0.5f : 0.8f)) {
+                    if (yt.miss >= 3) { yt.atk = 6; yt.ph = 0; yt.at = 0; sayw("YETI TELEFONA KOSUYOR!"); }
+                    else { yt.atk = 0; yt.cool = yt.phase2 ? 0.5f : 0.8f; }
+                }
             }
+        } else if (yt.atk == 6) { /* 3 iskalama: magarasina gidip telefon eder */
+            float cx = yt.ax + 0.5f, door = yt.az - YT_R + 4.0f, home = yt.az - YT_R - 5.5f;
+            yt.at += dt; yt.sw = -1.0f;
+            if (yt.ph == 0) { if (yt_goto(cx, door, 9.0f, dt)) yt.ph = 1; }
+            else if (yt.ph == 1) { if (yt_goto(cx, home, 8.0f, dt)) { yt.ph = 2; yt.at = 0; } }
+            else if (yt.ph == 2) { yt.yaw = sd_turn(yt.yaw, PI * 0.5f, 5.0f * dt); yt.phone = sm(clampf(yt.at / 0.6f, 0, 1)); if (yt.at >= 0.6f) { yt.ph = 3; yt.at = 0; } }
+            else if (yt.ph == 3) {
+                yt.phone = 1.0f; tJaw = 0.5f + 0.4f * sinf(yt.t * 18.0f);
+                if (((int)(yt.at * 2.2f)) != ((int)((yt.at - dt) * 2.2f))) snd_at(SN_CLICK, yt.x, yt.y + 6.0f, yt.z, 0.8f, 2.0f);
+                if (yt.at >= 3.0f) {
+                    for (int k = 0; k < (yt.phase2 ? 5 : 3); k++) { float a = rndf() * 2 * PI, r = rndf() * 11.0f; yt_snowman(cx + cosf(a) * r, yt.az + 0.5f + sinf(a) * r); }
+                    snd(SN_ROAR, 0.6f, 1.7f); yt.ph = 4; yt.at = 0;
+                }
+            } else if (yt.ph == 4) { yt.phone = fmaxf(0, 1.0f - yt.at / 0.5f); if (yt.at >= 0.8f) yt.ph = 5; }
+            else if (yt.phone = 0, yt_goto(cx, door, 8.0f, dt)) { yt.atk = 0; yt.miss = 0; yt.cool = 0.6f; }
         } else if (yt.atk == 2) { /* YERE VURUS: sarkitlar */
             yt.at += dt; tLean = 0.2f;
             if (yt.ph == 0) { if (yt.at < 0.55f) yt.yaw = sd_turn(yt.yaw, pa, 4.0f * dt); yt.sw = -sm(clampf(yt.at / 0.9f, 0, 1)); if (yt.at >= 0.9f) { yt.ph = 1; yt.at = 0; } }
@@ -12531,12 +12549,7 @@ static void draw_yt_warn(void) {
         yt_warc(b->x + b->vx * T, b->z + b->vz * T, 0.9f, 0, 2 * PI, 8);
     }
     if (yt.state != YT_FIGHT) return;
-    if ((yt.atk == 1 && (yt.ph == 1 || yt.ph == 2)) || (yt.atk == 5 && (yt.ph == 2 || yt.ph == 3))) { /* sopa: onunde yelpaze */
-        float R = yt.atk == 5 ? 5.4f : 5.2f, h = 1.42f, a = yt.yaw;
-        yt_warc(yt.x, yt.z, R, a - h, a + h, 12);
-        yt_wline(yt.x, yt.z, yt.x + cosf(a - h) * R, yt.z + sinf(a - h) * R);
-        yt_wline(yt.x, yt.z, yt.x + cosf(a + h) * R, yt.z + sinf(a + h) * R);
-    }
+    if (yt.atk == 1 && (yt.ph == 1 || yt.ph == 2)) yt_warc(yt.x + cosf(yt.yaw) * 4.8f, yt.z + sinf(yt.yaw) * 4.8f, 1.9f, 0, 2 * PI, 14); /* cekicin inecegi yer */
     if (yt.atk == 2 && yt.ph < 2) yt_warc(yt.x + cosf(yt.yaw) * 3.6f, yt.z + sinf(yt.yaw) * 3.6f, 6.5f, 0, 2 * PI, 24); /* yere vurus */
     if (yt.atk == 4) {
         float hx = yt.x + cosf(yt.yaw) - sinf(yt.yaw) * 1.8f, hz = yt.z + sinf(yt.yaw) + cosf(yt.yaw) * 1.8f;
@@ -12547,12 +12560,54 @@ static void draw_yt_warn(void) {
         else if (yt.ph == 2) yt_wpath(yt.sx, yt.sz, hx, hz, -3.2f);
     }
 }
+static void draw_yt_home(void) { /* yetinin magarasi: yatak, ocak, masa, sandalye, susler */
+    float cx = yt.ax + 0.5f, zb = yt.az - YT_R - 10.0f, y = YT_FLOORY + 1.0f;
+    #define HB(dx, dy, dz, hx, hy, hz, r, g, b) box(cx + (dx), y + (dy), zb + (dz), hx, hy, hz, 0, r, g, b)
+    /* kocaman yatak */
+    HB(-4.4f, 0.35f, 3.0f, 1.9f, 0.35f, 2.9f, 110, 74, 44);
+    HB(-4.4f, 0.85f, 3.0f, 1.75f, 0.18f, 2.75f, 236, 236, 230);
+    HB(-4.4f, 1.08f, 3.8f, 1.82f, 0.1f, 1.95f, 180, 50, 50);
+    HB(-4.4f, 1.2f, 1.0f, 1.3f, 0.2f, 0.55f, 250, 250, 255);
+    HB(-4.4f, 1.4f, 0.15f, 1.9f, 1.4f, 0.15f, 92, 60, 36);
+    /* ocak + tencere + baca */
+    HB(5.2f, 0.8f, 1.0f, 1.0f, 0.8f, 0.8f, 70, 72, 80);
+    HB(5.2f, 0.55f, 1.82f, 0.55f, 0.35f, 0.04f, 250, 130 + (int)(50 * sinf(gt * 9)), 30);
+    HB(5.2f, 1.9f, 1.1f, 0.45f, 0.3f, 0.45f, 40, 42, 50);
+    HB(5.9f, 4.3f, 0.35f, 0.22f, 2.7f, 0.22f, 55, 56, 62);
+    /* masa, tabak, bardak */
+    HB(4.5f, 1.5f, 5.0f, 1.2f, 0.12f, 1.0f, 150, 104, 62);
+    for (int i = 0; i < 4; i++) HB(4.5f + ((i & 1) ? 1.0f : -1.0f), 0.7f, 5.0f + ((i & 2) ? 0.8f : -0.8f), 0.12f, 0.7f, 0.12f, 110, 74, 44);
+    HB(4.2f, 1.67f, 4.8f, 0.35f, 0.05f, 0.35f, 235, 235, 240);
+    HB(5.0f, 1.82f, 5.3f, 0.14f, 0.2f, 0.14f, 70, 140, 210);
+    /* iki sandalye */
+    for (int s = -1; s <= 1; s += 2) {
+        float z = 5.0f + s * 1.6f;
+        HB(4.5f, 0.85f, z, 0.55f, 0.1f, 0.5f, 130, 88, 52);
+        HB(4.5f, 0.4f, z, 0.4f, 0.4f, 0.35f, 100, 66, 40);
+        HB(4.5f, 1.65f, z + s * 0.45f, 0.55f, 0.75f, 0.08f, 130, 88, 52);
+    }
+    /* hali, raf, kavanozlar, tablolar */
+    HB(0.0f, 0.03f, 4.0f, 2.6f, 0.02f, 2.4f, 140, 40, 60);
+    HB(0.0f, 0.06f, 4.0f, 1.8f, 0.02f, 1.6f, 220, 180, 90);
+    HB(1.6f, 2.6f, 0.25f, 1.6f, 0.08f, 0.25f, 110, 74, 44);
+    for (int i = 0; i < 4; i++) HB(0.5f + i * 0.75f, 2.95f, 0.25f, 0.18f, 0.27f, 0.18f, 90 + i * 50, 180 - i * 30, 120 + i * 25);
+    for (int s = -1; s <= 1; s += 2) {
+        HB(s * 1.8f, 4.3f, 0.06f, 0.8f, 0.6f, 0.05f, 92, 60, 36);
+        HB(s * 1.8f, 4.3f, 0.12f, 0.6f, 0.42f, 0.03f, 150, 200, 240);
+        HB(s * 1.8f, 4.15f, 0.16f, 0.25f, 0.25f, 0.02f, 250, 252, 255);
+        HB(s * 6.2f, 3.6f, 5.0f, 0.2f, 0.3f, 0.2f, 255, 214, 110); /* fener */
+    }
+    /* renkli sus zinciri */
+    for (int i = -12; i <= 12; i++) HB(i * 0.5f, 5.6f - (1 - (i % 4 == 0)) * 0.25f, 0.15f, 0.13f, 0.16f, 0.1f, (i + 12) % 3 == 0 ? 230 : 60, (i + 12) % 3 == 1 ? 210 : 70, (i + 12) % 3 == 2 ? 240 : 60);
+    #undef HB
+}
 static void draw_yt(void) {
     if (!mtn || cur_dim != 0 || !yt.ok) return;
     int any = yt.state != YT_SLEEP;
     if (!any) { /* uyuyorken yalnizca kardan adam / sarkit / kar topu olabilir */ }
     if (!in_view(yt.ax + 0.5f, YT_FLOORY + 8.0f, yt.az + 0.5f, 34.0f)) return;
     baton = 1;
+    draw_yt_home();
     if (any) {
         int fl = yt.hurt > 0 ? 55 : 0;
         for (int i = 0; i < ytn; i++) {
